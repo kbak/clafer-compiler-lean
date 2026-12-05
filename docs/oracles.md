@@ -652,6 +652,14 @@ existing executor meets the scheduling need without another runner, persistent
 solver, package or license dependency. Its scheduling is runtime tooling, outside
 the Lean proof boundary.
 
+The assertion-heavy `tmp_betweenand01` and `tmp_final_inherited_reference`
+cases run sequentially before the remaining cases enter that executor. This
+reuses the existing standard-library scheduler and gives their bounded queries
+exclusive CPU time; all three reference revisions still execute every case and
+retain the same solver options, scopes, 30-second query deadline and full-check
+deadline. No verdict is cached or retried. Scheduling remains outside the proof
+boundary and adds no dependency or license obligation.
+
 Independent full-source observation cases use the same bounded setting in their
 existing executor; source and reference cases default to two workers. Every
 authored fixture, exact trace, mutation, source observation and fresh solver

@@ -14,6 +14,7 @@ Java 17 runtime. All paths below are external work directories chosen by the use
 ```sh
 choco_work=$(mktemp -d)
 git clone https://github.com/gsdlab/chocosolver.git "$choco_work/source"
+git -C "$choco_work/source" fetch origin 01078a7eb357deb7dcb7948d31fbf7e529f8d9b0
 git -C "$choco_work/source" checkout --detach 01078a7eb357deb7dcb7948d31fbf7e529f8d9b0
 # Set JAVA21_HOME to the installed Java 21 JDK.
 # Set CLAFER_CAPTURE_BUILD_CACHE to the directory containing the static build.json.

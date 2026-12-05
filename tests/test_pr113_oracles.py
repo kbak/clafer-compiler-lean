@@ -1,6 +1,5 @@
 """Fresh revision delta runs; bounded evidence is distinct from source equivalence."""
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 import copy
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts/oracles'))
+from reference_schedule import run_corpus
 import oracle
 import pr113
 import pr113_protocol as protocol
@@ -41,8 +41,7 @@ class PR113Oracles(unittest.TestCase):
         cls.cases = pr113.read(pr113.CORPUS)['cases']
         def run(case):
             return case['id'], pr113.run_case(cls.tools,case,cls.output/case['id'])
-        with ThreadPoolExecutor(max_workers=corpus_workers()) as pool:
-            cls.results = dict(pool.map(run,cls.cases))
+        cls.results = run_corpus(cls.cases, run, corpus_workers())
         oracle.write(cls.output/'summary.json',cls.results)
 
     def generation(self, name, form='original'):
@@ -224,8 +223,7 @@ class PR113C7Oracles(PR113Oracles):
         cls.cases = pr113.read(pr113.corpus(cls.tools))['cases']
         def run(case):
             return case['id'], pr113.run_case(cls.tools,case,cls.output/case['id'])
-        with ThreadPoolExecutor(max_workers=corpus_workers()) as pool:
-            cls.results = dict(pool.map(run,cls.cases))
+        cls.results = run_corpus(cls.cases, run, corpus_workers())
         oracle.write(cls.output/'summary.json',cls.results)
 
     def test_complete_inventory_and_source_delta(self):
@@ -465,8 +463,7 @@ class Clafer058Oracles(PR113C7Oracles):
         cls.cases = pr113.read(pr113.corpus(cls.tools))['cases']
         def run(case):
             return case['id'], pr113.run_case(cls.tools, case, cls.output / case['id'])
-        with ThreadPoolExecutor(max_workers=corpus_workers()) as pool:
-            cls.results = dict(pool.map(run, cls.cases))
+        cls.results = run_corpus(cls.cases, run, corpus_workers())
         oracle.write(cls.output / 'summary.json', cls.results)
 
     def test_complete_inventory_and_source_delta(self):

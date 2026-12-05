@@ -29,7 +29,7 @@ An independence requirement alone does not justify rebuilding library machinery.
 Use IntentBond for planning, implementation and review. Read the development skill
 and applicable references from the revision pinned in
 [requirements/intentbond.txt](requirements/intentbond.txt):
-[IntentBond skill](https://github.com/kbak/intentbond/blob/fa69e573c87ac427f7437caf66f6da15e5d83e75/intentbond/skills/intentbond/SKILL.md).
+[IntentBond skill](https://github.com/kbak/intentbond/blob/7570ee2513e561384de5cd043903b8e190543bb4/intentbond/skills/intentbond/SKILL.md).
 Reuse matching installed tooling; follow `CONTRIBUTING.md` if missing.
 Capture the starting Git commit before editing. Maintain affected intent,
 requirements, source, tests and links together. Run `ib check` and retain external
