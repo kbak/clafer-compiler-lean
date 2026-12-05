@@ -1,4 +1,4 @@
 # IntentBond and its runtime dependency are pinned; update the skill link in
 # AGENTS.md with the source revision when updating this file.
 junitparser==5.0.3
-intentbond @ git+https://github.com/kbak/intentbond.git@fa69e573c87ac427f7437caf66f6da15e5d83e75
+intentbond @ git+https://github.com/kbak/intentbond.git@7570ee2513e561384de5cd043903b8e190543bb4
