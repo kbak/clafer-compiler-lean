@@ -1,9 +1,12 @@
 """Check corpus coverage, isolation and failure propagation."""
 from collections import Counter
 from threading import Barrier, Lock
+from pathlib import Path
+import sys
 import unittest
 
-from tests.reference_schedule import EXCLUSIVE_CASES, run_corpus
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts/oracles'))
+from reference_schedule import EXCLUSIVE_CASES, run_corpus
 
 
 # [utest->req~compiler-temporal-oracles~1]

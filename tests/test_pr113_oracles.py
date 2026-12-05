@@ -1,6 +1,5 @@
 """Fresh revision delta runs; bounded evidence is distinct from source equivalence."""
 from collections import Counter
-from tests.reference_schedule import run_corpus
 import copy
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts/oracles'))
+from reference_schedule import run_corpus
 import oracle
 import pr113
 import pr113_protocol as protocol

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 EXCLUSIVE_CASES = {'tmp_betweenand01', 'tmp_final_inherited_reference'}
 
 
-# [utest->req~compiler-temporal-oracles~1]
+# [impl->req~compiler-temporal-oracles~1]
 def run_corpus(cases, run, workers):
     exclusive = [case for case in cases if case['id'] in EXCLUSIVE_CASES]
     remaining = [case for case in cases if case['id'] not in EXCLUSIVE_CASES]
