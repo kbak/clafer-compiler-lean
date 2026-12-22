@@ -14,8 +14,8 @@ Java 17 runtime. All paths below are external work directories chosen by the use
 ```sh
 choco_work=$(mktemp -d)
 git clone https://github.com/gsdlab/chocosolver.git "$choco_work/source"
-git -C "$choco_work/source" fetch origin 01078a7eb357deb7dcb7948d31fbf7e529f8d9b0
-git -C "$choco_work/source" checkout --detach 01078a7eb357deb7dcb7948d31fbf7e529f8d9b0
+git -C "$choco_work/source" fetch origin 7b190027b0eaacedf8be7dddcf60f40c944f94d7
+git -C "$choco_work/source" checkout --detach 7b190027b0eaacedf8be7dddcf60f40c944f94d7
 # Set JAVA21_HOME to the installed Java 21 JDK.
 # Set CLAFER_CAPTURE_BUILD_CACHE to the directory containing the static build.json.
 python3 scripts/comparison/choco_build.py --rich-tools "$CLAFER_RICH_TOOLS" --static-tools "$CLAFER_ORACLE_TOOLS" \
@@ -106,8 +106,8 @@ scope is one. The report records checker verdicts, refusals of the bounds,
 incomplete exact comparisons and elapsed time excluding provisioning. A
 nonzero status calls for inspection of unexpected or inconclusive outcomes.
 
-For the release models [gi67](https://github.com/gsdlab/clafer/blob/a7c58d30a4c04c566e9a53b03d013cff19f192f0/test/positive/gi67-extending-nested-abstract.cfr)
-and [gi78](https://github.com/gsdlab/clafer/blob/a7c58d30a4c04c566e9a53b03d013cff19f192f0/test/positive/gi78-extending-nested-abstract.cfr),
+For the release models [gi67](https://github.com/gsdlab/clafer/blob/41563e6a3bfd61b89d6fbf603e4e7d89f8cea501/test/positive/gi67-extending-nested-abstract.cfr)
+and [gi78](https://github.com/gsdlab/clafer/blob/41563e6a3bfd61b89d6fbf603e4e7d89f8cea501/test/positive/gi78-extending-nested-abstract.cfr),
 source admission reports `unsupported:abstract_fragment` before Choco or the
 instance checker runs. The guarded 0.5.8 producer records a shortened supertype
 annotation for a nested abstract declaration. The importer still rejects forged
@@ -122,7 +122,7 @@ checking, exact Alloy queries provide a further comparison on the same candidate
 ```mermaid
 flowchart TD
   source["Original source and bounds"] --> capture["Guarded Haskell capture"]
-  source --> explicit["0.6.0 rich explicit model"]
+  source --> explicit["0.6.1 rich explicit model"]
   capture -->|Scope file| choco
   explicit --> choco["Choco generation"]
   choco --> metadata["Validate exported declaration metadata"]
@@ -142,7 +142,7 @@ shared-target set candidate still reaches the checker and receives a violating v
 ## Adapter assessment
 
 The selected structural adapter reuses the accepted Haskell 0.5.8 capture,
-guarded candidate protocol, Lean checker and exact Alloy comparison. Choco 0.6.0's
+guarded candidate protocol, Lean checker and exact Alloy comparison. Choco 0.6.1's
 `ToAst.parse`, `ScopeFile`, `ClaferCompiler` and `InstanceModel` supply parsing,
 scope application, solving and instance extraction. No new source parser, solver,
 semantic checker or graph-isomorphism implementation is needed.
@@ -198,7 +198,7 @@ declared experiment bounds. It reuses the existing source audit and effective
 options, and compares the IR, JSON and Alloy bytes with the accepted capture.
 Original source is admitted before printing; the generated `//# OPTIONS --explicit`
 directive belongs only to the Choco input. Existing source-directive rejection
-remains in force. The companion supplies the scope file. Choco consumes the 0.6.0 rich explicit
+remains in force. The companion supplies the scope file. Choco consumes the 0.6.1 rich explicit
 rendering of the original source. Parsed declarations must agree with the
 admitted model. For an unused abstract, compare its written multiplicity with
 the pre-optimization interval retained in the capture.

@@ -14,7 +14,7 @@ import oracle
 import rich
 
 HERE = Path(__file__).resolve().parent
-PIN = '01078a7eb357deb7dcb7948d31fbf7e529f8d9b0'
+PIN = '7b190027b0eaacedf8be7dddcf60f40c944f94d7'
 
 
 def require(condition, message):
@@ -113,7 +113,7 @@ def prepare(static_tools, rich_tools, capture_cache, choco_source, java_home, ma
         output, 'choco-build', cwd=source, env=env)
     require(checked_source(source) == before, 'Choco sources changed during build')
     jar = output/'chocosolver.jar'
-    shutil.copyfile(source/'solver/target/clafersg-0.6.0-jar-with-dependencies.jar', jar)
+    shutil.copyfile(source/'solver/target/clafersg-0.6.1-jar-with-dependencies.jar', jar)
     (output/'classes').mkdir()
     run([java_home/'bin/javac', '--release', '21', '-cp', jar, '-d', output/'classes',
          HERE/'ChocoInstances.java'], output, 'bridge-build')
@@ -145,7 +145,7 @@ def prepare(static_tools, rich_tools, capture_cache, choco_source, java_home, ma
     artifacts = [jar, output/'explicit-export', output/'classes/ChocoInstances.class']
     tools = dict(schema='clafer-choco-tools/1', choco_commit=PIN,
         rich_tools=str(rich_tools), rich_identity=oracle.digest(rich_tools),
-        choco_version='0.6.0', solver_version='6.0.2', java_home=str(java_home), java=identity,
+        choco_version='0.6.1', solver_version='6.0.2', java_home=str(java_home), java=identity,
         static_tools=str(oracle.external(static_tools)), static_identity=oracle.digest(static_tools),
         source=sources(), choco_sources=before,
         artifacts={str(p.relative_to(output)): oracle.digest(p) for p in artifacts},

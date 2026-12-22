@@ -162,8 +162,8 @@ identifies the 0.5.8 structural Haskell producer. The [nested-abstract guard](ht
 classifies the two out-of-fragment [release models](choco-adapter.md#release-corpus)
 before the solver runs. The upstream 0.6.0 capture profile is opt-in.
 
-The external [Choco frontend](https://github.com/gsdlab/chocosolver/tree/01078a7eb357deb7dcb7948d31fbf7e529f8d9b0)
-is pinned to `01078a7eb357deb7dcb7948d31fbf7e529f8d9b0` (Clafer backend `0.6.0`,
+The external [Choco frontend](https://github.com/gsdlab/chocosolver/tree/7b190027b0eaacedf8be7dddcf60f40c944f94d7)
+is pinned to `7b190027b0eaacedf8be7dddcf60f40c944f94d7` (Clafer backend `0.6.1`,
 Choco solver `6.0.2`, Java `21`, MIT). The [adapter assessment](choco-adapter.md#adapter-assessment)
 records the reuse and representation boundary. `ast/ToAst.java`,
 `scope/ScopeFile.java`, `instance/InstanceClafer.java`, `instance/InstanceModel.java`
@@ -1151,7 +1151,7 @@ Definitions 3–5 and §6.1 attachment/binding rules and explicitly extends past
 syntax. Independent acceptance is tracked in [semantics #189](https://github.com/kbak/clafer-semantics/pull/189).
 
 The supplementary Haskell rich/core reference is
-[the 0.6.0 release-branch compiler](https://github.com/gsdlab/clafer/tree/a7c58d30a4c04c566e9a53b03d013cff19f192f0),
+[the merged 0.6.1 compiler](https://github.com/gsdlab/clafer/tree/41563e6a3bfd61b89d6fbf603e4e7d89f8cea501),
 particularly `doc/rich-and-core-explicit.md`, `Intermediate/Core.hs`,
 `Intermediate/Initializers.hs`, `Intermediate/InitializerChecks.hs`,
 `Generator/AlloyLtl.hs` and `Generator/Explicit.hs`. Its MIT notice was checked;

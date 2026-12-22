@@ -134,7 +134,7 @@ analogy of progressively lowered representations; this implementation uses the
 repository's existing typed IR and proofs rather than introducing MLIR itself.
 
 The [Haskell candidate profile](../scripts/oracles/rich-profile.json) pins
-`gsdlab/clafer@a7c58d30a4c04c566e9a53b03d013cff19f192f0`, its source archive,
+`gsdlab/clafer@41563e6a3bfd61b89d6fbf603e4e7d89f8cea501`, its source archive,
 resolver, lock, Stack/GHC and reference solver settings. `scripts/oracles/rich.py`
 builds and validates that candidate separately. Fresh reference tests exercise
 its rich/core `.cfr` fixed points, rich-to-core lowering and JSON generation.
@@ -146,7 +146,7 @@ On the release fixtures, lowering the printed rich model gives the same core
 text as lowering the original source. Both printers retain written cardinality
 quantifiers and source order. Top-level abstract bounds lower to a counting
 constraint, while nested abstract bounds stay on their declaration. The
-[0.6.0 birth guard](https://github.com/gsdlab/clafer/blob/a7c58d30a4c04c566e9a53b03d013cff19f192f0/src/Language/Clafer/Intermediate/Core.hs#L292-L308)
+[0.6.1 birth guard](https://github.com/gsdlab/clafer/blob/41563e6a3bfd61b89d6fbf603e4e7d89f8cea501/src/Language/Clafer/Intermediate/Core.hs#L375-L390)
 requires current presence and absence in the previous state for a nested context.
 This excludes the second of two consecutive absent states under nested next
 operators. The root specialization assumes a live root.
@@ -158,9 +158,10 @@ Lean bounds separately. Authored source directives remain outside this profile.
 
 ## Java toolchain compatibility
 
-The [Java 0.6.0 frontend](https://github.com/gsdlab/chocosolver/blob/01078a7eb357deb7dcb7948d31fbf7e529f8d9b0/frontend/src/main/java/org/clafer/frontend/ClaferCommand.java)
+The [Java 0.6.1 frontend](https://github.com/gsdlab/chocosolver/blob/7b190027b0eaacedf8be7dddcf60f40c944f94d7/frontend/src/main/java/org/clafer/frontend/ClaferCommand.java)
 produces the same rich and core text as the pinned Haskell compiler on the
-[shared fixtures](../tests/test_rich_reference.py) when compiling original source.
+[shared fixtures](../tests/test_rich_reference.py) when compiling original source,
+emitting all supported outputs natively in Java without a Haskell fallback.
 Lean accepts the bodies with the separately supplied bounds and can replay the
 resulting core JSON.
 
@@ -172,11 +173,15 @@ the direct core output. The same Java diagnostic applies to several other rich
 constructs, including enumerations and transitions. Use original source with
 Java or the pinned Haskell compiler for rich-to-core replay.
 
-The [solution generator](https://github.com/gsdlab/chocosolver/tree/01078a7eb357deb7dcb7948d31fbf7e529f8d9b0)
-routes static models to Choco, including decimal objectives, and temporal models
-to Alloy. On temporal inputs, `--scope` sets the initial global scope and
+The [solution generator](https://github.com/gsdlab/chocosolver/tree/7b190027b0eaacedf8be7dddcf60f40c944f94d7)
+routes static models to Choco (or Z3 for `real`/`double` and large bounds, with
+explicit `--backend alloy` and `--backend z3` modes also available), including
+decimal objectives, and temporal models to Alloy (or Z3). `--backend auto`
+prints the chosen backend and the REPL prompts name it (`Choco>`, `Alloy>`,
+`Z3>`). On temporal inputs, `--scope` sets the initial global scope and
 `--minint` and `--maxint` select a sufficient signed Alloy bitwidth.
 The [checked instance adapter](choco-adapter.md) compares the guarded
-structural fragment. The [VS Code extension](https://github.com/gsdlab/clafer-vscode/blob/26045bf0870395d6f0b744966ee048169c6fd187/extension.js)
-uses the Java language server, runs Haskell `clafer` for compilation and exposes
-separate `claferIG` and `clafersg` generation commands.
+structural fragment. The [VS Code extension](https://github.com/gsdlab/clafer-vscode/blob/bd52b51938f7b13306e44e31c3a1138f04a75a32/extension.js)
+uses the Java language server (`clafer-ls.jar`), defaults to `claferc` for
+compilation and launches `clafersg` with selectable backends (`auto`, `choco`,
+`alloy`, `z3`) or explicit Alloy mode.

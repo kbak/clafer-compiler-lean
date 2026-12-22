@@ -76,6 +76,8 @@ class ChocoTests(unittest.TestCase):
                                          '--diff', '--scope=3', option],
                                         input='c\nq\n', cwd=work, capture_output=True,
                                         text=True, timeout=30, check=True)
+                self.assertIn('Solving with Alloy', result.stdout)
+                self.assertIn('Alloy> ', result.stdout)
                 self.assertIn('--- State 0 ---\n+ Entry', result.stdout)
                 self.assertIn(f'Integer range = {integer_range} ', result.stdout)
                 self.assertIn('Global scope  = 3', result.stdout)
@@ -95,7 +97,7 @@ class ChocoTests(unittest.TestCase):
         self.assertTrue((self.bag/'explicit.cfr').read_text().startswith('//# OPTIONS --explicit\n'))
         self.assertEqual((self.bag/'explicit.cfr').read_bytes(), (self.bag/'rich/stdout').read_bytes())
         self.assertEqual(json.loads((self.bag/'rich/request.json').read_text())['profile']['haskell_version'],
-                         '0.6.0')
+                         '0.6.1')
         tables = json.loads((self.bag/'instance-0/tables.json').read_text())
         for table in tables.values(): self.assertEqual(set(table), {'root','Target','refs'})
         self.assertEqual(tables['references']['Target'], [])

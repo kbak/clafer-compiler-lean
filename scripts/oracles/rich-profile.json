@@ -7,10 +7,10 @@
     "min_steps": 1,
     "overall": 1
   },
-  "compiler_archive_sha256": "96a25536d408620a3845bce80a4ccc903b35ed1cec756636c2470bbd149f1304",
+  "compiler_archive_sha256": "918863feb04e536a31fc7b4b6894ea1739e6c04f479fa5ae39ce0c80260d54dc",
   "ghc": "9.12.4",
-  "haskell_commit": "a7c58d30a4c04c566e9a53b03d013cff19f192f0",
-  "haskell_version": "0.6.0",
+  "haskell_commit": "41563e6a3bfd61b89d6fbf603e4e7d89f8cea501",
+  "haskell_version": "0.6.1",
   "java_major": 17,
   "options": {
     "coreGranularity": 0,
@@ -28,17 +28,17 @@
     "unrolls": -1
   },
   "profile": "behavioral-rich-core/1",
-  "resolver": "nightly-2026-11-15",
+  "resolver": "nightly-2026-12-04",
   "resources": {
     "heap_mb": 512,
     "timeout": 30
   },
   "schema": "clafer-rich-core-reference/1",
   "solver": "sat4j",
-  "source_tree_sha256": "9d2a88fb302d8ab37273b5d9e6a9fcf9fbb37b5d7609b9d629e7bbe3786bc0d7",
+  "source_tree_sha256": "75744e251019c6fc19a09dd68ccf452e9ec50efac0df68d936796941d7a5b97f",
   "stack": "3.11.1",
   "stack_lock": {
-    "bytes": 474,
-    "sha256": "2d9a60c08ab15b97e32207bc4236c751382129a186035711da50628eaab7c108"
+    "bytes": 473,
+    "sha256": "37a0a26b2d02aff5160489c98a315088e7de2f6ee3d5a66ba060aec904a8706f"
   }
 }
