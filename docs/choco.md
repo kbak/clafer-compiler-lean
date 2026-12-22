@@ -14,7 +14,7 @@ semantic checker, together with the resolved model it must satisfy:
 
 ```mermaid
 flowchart TD
-  source["Clafer source"] --> haskell["Haskell 0.6.0"]
+  source["Clafer source"] --> haskell["Haskell 0.6.1"]
   source --> admission["Guarded Haskell 0.5.8 capture"]
   haskell -->|Rich explicit model| choco["Java parser and Choco generator"]
   admission -->|Resolved model| checker["Lean semantic checker"]
