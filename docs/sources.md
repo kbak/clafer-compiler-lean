@@ -21,9 +21,9 @@ no Haskell code or fixtures are redistributed.
 
 | Source | Revision/profile | Role and license |
 | --- | --- | --- |
-| [Clafer Semantics](https://github.com/kbak/clafer-semantics/tree/2dc5998f43ce45ad32d77abed1acd7547e2dc0f5) | `2dc5998f43ce45ad32d77abed1acd7547e2dc0f5` | Installed Lake dependency; [MIT, Kacper Bak](https://github.com/kbak/clafer-semantics/blob/6d04d6c856a8b86fafa58ff8f9d8ddc898bbd0f4/LICENSE). The manifest retains this commit and its inherited dependencies. |
+| [Clafer Semantics](https://github.com/kbak/clafer-semantics/tree/79d859eeec9713424c5e242d860e1a5ed3142056) | `79d859eeec9713424c5e242d860e1a5ed3142056` | Installed Lake dependency; [MIT, Kacper Bak](https://github.com/kbak/clafer-semantics/blob/6d04d6c856a8b86fafa58ff8f9d8ddc898bbd0f4/LICENSE). The manifest retains this commit and its inherited dependencies. |
 | [Haskell Clafer release](https://github.com/gsdlab/clafer/tree/dbc06d37ef23eb9186d1016e3bf678858621e92d) | `dbc06d37ef23eb9186d1016e3bf678858621e92d` | Structural and behavioral comparison/compiler/grammar baseline and release corpus; [MIT, GSD Lab and ISD Lab](https://github.com/gsdlab/clafer/blob/dbc06d37ef23eb9186d1016e3bf678858621e92d/LICENSE). External validation only. |
-| Lean and Mathlib | Upstream [toolchain](https://github.com/kbak/clafer-semantics/blob/2dc5998f43ce45ad32d77abed1acd7547e2dc0f5/lean-toolchain): `leanprover/lean4:v4.36.0`; [Mathlib revision](https://github.com/kbak/clafer-semantics/blob/2dc5998f43ce45ad32d77abed1acd7547e2dc0f5/lakefile.toml): `fc4f59e577feb1a4956671bc04ac18aaaf8cd842` | Selected toolchain and inherited Mathlib pin for the [build](build.md) |
+| Lean and Mathlib | Upstream [toolchain](https://github.com/kbak/clafer-semantics/blob/79d859eeec9713424c5e242d860e1a5ed3142056/lean-toolchain): `leanprover/lean4:v4.36.0`; [Mathlib revision](https://github.com/kbak/clafer-semantics/blob/79d859eeec9713424c5e242d860e1a5ed3142056/lakefile.toml): `fc4f59e577feb1a4956671bc04ac18aaaf8cd842` | Selected toolchain and inherited Mathlib pin for the [build](build.md) |
 | Alloy | 6.2.0, source `794226dd07b536fe35c5ca44b529417183cd629b`, Java 17+, SAT4J | External validation profile; upstream [runtime/hash/options](https://github.com/kbak/clafer-semantics/blob/bbf81e44beca6eb6c4ff3f0e87516b15be59676e/scripts/verification/alloy_runtime.py) and [bridge](https://github.com/kbak/clafer-semantics/blob/bbf81e44beca6eb6c4ff3f0e87516b15be59676e/scripts/verification/AlloyBridge.java) |
 | IntentBond | `7570ee2513e561384de5cd043903b8e190543bb4` | [Requirements pin](../requirements/intentbond.txt), including native Lean comment annotations |
 
@@ -157,18 +157,24 @@ not revived by this upgrade.
 ## Choco instance source
 
 The Lake dependency and the comparison tools use the same reviewed semantics
-revision. Its [default capture profile](https://github.com/kbak/clafer-semantics/blob/2dc5998f43ce45ad32d77abed1acd7547e2dc0f5/scripts/verification/compiler_profile.py)
+revision. Its [default capture profile](https://github.com/kbak/clafer-semantics/blob/79d859eeec9713424c5e242d860e1a5ed3142056/scripts/verification/compiler_profile.py)
 identifies the 0.5.8 structural Haskell producer. The [nested-abstract guard](https://github.com/kbak/clafer-semantics/pull/210)
 classifies the two out-of-fragment [release models](choco-adapter.md#release-corpus)
 before the solver runs. The upstream 0.6.0 capture profile is opt-in.
 
-The external [Choco frontend](https://github.com/gsdlab/chocosolver/tree/7b190027b0eaacedf8be7dddcf60f40c944f94d7)
-is pinned to `7b190027b0eaacedf8be7dddcf60f40c944f94d7` (Clafer backend `0.6.1`,
-Choco solver `6.0.2`, Java `21`, MIT). The [adapter assessment](choco-adapter.md#adapter-assessment)
-records the reuse and representation boundary. `ast/ToAst.java`,
+The external [Choco and Z3 frontend](https://github.com/gsdlab/chocosolver/tree/66f49db0bf77a4768d67e1b5d576efec452055cc)
+is pinned to `66f49db0bf77a4768d67e1b5d576efec452055cc` (Clafer backend `0.6.2-dev`
+on `release-0-6-2`, Choco solver `6.0.2`, Z3 temporal backend with unbounded
+`k`-induction, Spacer CHC and finite-state `l2s`, Java `21`, MIT). The
+[adapter assessment](choco-adapter.md#adapter-assessment) records the static reuse
+and representation boundary, and [Z3 temporal trace checks](z3-traces.md) records
+the temporal trace-checking boundary. `ast/ToAst.java`,
 `scope/ScopeFile.java`, `instance/InstanceClafer.java`, `instance/InstanceModel.java`
 and `compiler/ClaferSolutionMap.java`, under `solver/src/main/java/org/clafer/`, provide
-the parsed metadata and original declaration/local-ID object identity.
+the parsed static metadata and original declaration/local-ID object identity;
+`z3/src/main/java/org/clafer/z3/Z3Backend.java`, `Z3Options.java`,
+`KInductionChecker.java` and `L2SChecker.java` supply temporal trace generation
+and assertion verification.
 
 The companion explicit exporter uses S5's unchanged structural capture options
 and source audit, and `Generator.Explicit.genExplicitModule` on that same pinned
@@ -1230,3 +1236,22 @@ records the scalar and static-agreement premises. The
 two spellings from the [grammar discussion](https://github.com/kbak/clafer-semantics/issues/194#issuecomment-6949122683).
 The pinned historical Haskell profiles supply shorthand comparisons. The
 extension is qualified separately with authored witnesses and exact Alloy runs.
+
+## Unbounded k-induction and Z3 trace verification
+
+The installed semantics pin [`79d859ee`](https://github.com/kbak/clafer-semantics/commit/79d859eeec9713424c5e242d860e1a5ed3142056)
+adds the [unbounded `k`-induction and temporal tester formalization](https://github.com/kbak/clafer-semantics/pull/431)
+in `Clafer/Behavioral/{TransitionSystem,TraceSystem,TemporalTester,ModelVerification,KInductionExamples}.lean`.
+The update is strictly additive over the existing `Clafer.Behavioral` semantics,
+with unchanged Lean toolchain (`v4.36.0`), Mathlib (`fc4f59e577feb1a4956671bc04ac18aaaf8cd842`),
+and Haskell comparison profiles.
+
+The companion Java solution generator pin is updated to
+[`66f49db0`](https://github.com/gsdlab/chocosolver/tree/66f49db0bf77a4768d67e1b5d576efec452055cc),
+which implements [Z3 unbounded temporal verification (`k`-induction, Spacer CHC and finite-state `l2s`)](https://github.com/gsdlab/chocosolver/pull/179)
+and subsequent `release-0-6-2` fixes. [Z3 temporal trace checks](z3-traces.md)
+connects `Z3Backend` to Lean's arbitrary-precision behavioral observer and pinned
+Alloy 6 via `Z3Traces.java`, `tests/Z3InspectNative.lean` and
+`scripts/comparison/z3_traces.py`. Both the Choco static adapter and the Z3
+temporal adapter remain external tested boundaries and add no compiler backend or
+kernel-proved claim about Choco or Z3.

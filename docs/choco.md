@@ -90,7 +90,8 @@ returned instances establish that Choco finds every valid configuration.
 
 The [adapter reference](choco-adapter.md) describes the supported input and the
 mapping needed to connect another backend. For a generator that produces
-executions over time, the next concept is [trace checking](temporal-comparison.md).
+executions over time, see [trace checking](temporal-comparison.md) and the
+[Z3 temporal trace adapter](z3-traces.md).
 
 ## Run the exercise
 

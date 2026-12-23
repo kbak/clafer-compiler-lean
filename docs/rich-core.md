@@ -158,7 +158,7 @@ Lean bounds separately. Authored source directives remain outside this profile.
 
 ## Java toolchain compatibility
 
-The [Java 0.6.1 frontend](https://github.com/gsdlab/chocosolver/blob/7b190027b0eaacedf8be7dddcf60f40c944f94d7/frontend/src/main/java/org/clafer/frontend/ClaferCommand.java)
+The [Java 0.6.x frontend](https://github.com/gsdlab/chocosolver/blob/66f49db0bf77a4768d67e1b5d576efec452055cc/frontend/src/main/java/org/clafer/frontend/ClaferCommand.java)
 produces the same rich and core text as the pinned Haskell compiler on the
 [shared fixtures](../tests/test_rich_reference.py) when compiling original source,
 emitting all supported outputs natively in Java without a Haskell fallback.
@@ -173,15 +173,19 @@ the direct core output. The same Java diagnostic applies to several other rich
 constructs, including enumerations and transitions. Use original source with
 Java or the pinned Haskell compiler for rich-to-core replay.
 
-The [solution generator](https://github.com/gsdlab/chocosolver/tree/7b190027b0eaacedf8be7dddcf60f40c944f94d7)
+The [solution generator](https://github.com/gsdlab/chocosolver/tree/66f49db0bf77a4768d67e1b5d576efec452055cc)
 routes static models to Choco (or Z3 for `real`/`double` and large bounds, with
 explicit `--backend alloy` and `--backend z3` modes also available), including
-decimal objectives, and temporal models to Alloy (or Z3). `--backend auto`
+decimal objectives, and temporal models to Alloy or Z3 (including bounded `--tl`
+enumeration/checking and unbounded `-v --z3-k-induction` safety and finite-state
+`l2s` liveness verification). `--backend auto`
 prints the chosen backend and the REPL prompts name it (`Choco>`, `Alloy>`,
 `Z3>`). On temporal inputs, `--scope` sets the initial global scope and
 `--minint` and `--maxint` select a sufficient signed Alloy bitwidth.
 The [checked instance adapter](choco-adapter.md) compares the guarded
-structural fragment. The [VS Code extension](https://github.com/gsdlab/clafer-vscode/blob/bd52b51938f7b13306e44e31c3a1138f04a75a32/extension.js)
+structural fragment, and the [Z3 temporal trace adapter](z3-traces.md) checks
+bounded, `k`-induction and `l2s` traces returned by Z3 against Lean observation
+and pinned Alloy 6. The [VS Code extension](https://github.com/gsdlab/clafer-vscode/blob/bd52b51938f7b13306e44e31c3a1138f04a75a32/extension.js)
 uses the Java language server (`clafer-ls.jar`), defaults to `claferc` for
 compilation and launches `clafersg` with selectable backends (`auto`, `choco`,
 `alloy`, `z3`) or explicit Alloy mode.

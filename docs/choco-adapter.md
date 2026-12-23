@@ -14,8 +14,8 @@ Java 17 runtime. All paths below are external work directories chosen by the use
 ```sh
 choco_work=$(mktemp -d)
 git clone https://github.com/gsdlab/chocosolver.git "$choco_work/source"
-git -C "$choco_work/source" fetch origin 7b190027b0eaacedf8be7dddcf60f40c944f94d7
-git -C "$choco_work/source" checkout --detach 7b190027b0eaacedf8be7dddcf60f40c944f94d7
+git -C "$choco_work/source" fetch origin 66f49db0bf77a4768d67e1b5d576efec452055cc
+git -C "$choco_work/source" checkout --detach 66f49db0bf77a4768d67e1b5d576efec452055cc
 # Set JAVA21_HOME to the installed Java 21 JDK.
 # Set CLAFER_CAPTURE_BUILD_CACHE to the directory containing the static build.json.
 python3 scripts/comparison/choco_build.py --rich-tools "$CLAFER_RICH_TOOLS" --static-tools "$CLAFER_ORACLE_TOOLS" \
@@ -25,7 +25,8 @@ export CLAFER_CHOCO_TOOLS="$choco_work/tools/tools.json"
 ```
 
 Provisioning checks immutable source identities, builds the unchanged upstream
-library, compiles the extraction bridge and explicit companion, and retains JAR,
+library, compiles the static (`ChocoInstances.java`) and Z3 temporal
+(`Z3Traces.java`) extraction bridges and explicit companion, and retains JAR,
 JDK, dependency, source and build identities plus licenses and notices. Caches
 containing only the capture binary use a separate library build so the accepted
 static executable and receipt remain intact.
@@ -90,7 +91,8 @@ new search's object ordering. Individual `supplied-*` bundles also support the
 `check INPUT --bounds BOUNDS OUTPUT --tools TOOLS` accepts another source only
 through the same guarded admission and complete metadata comparison. Arithmetic,
 constraints, temporal input, backend escapes and authored option directives stay
-unsupported. Behavioral support requires a separate integration decision. Decoder
+unsupported in the static Choco adapter; temporal Z3 traces are checked through
+the separate [Z3 temporal trace adapter](z3-traces.md). Decoder
 format failures are `malformed`; failed tools are `error`; wall-clock expiry is
 `timeout`. These outcomes cannot establish agreement. The
 [regression suite](../tests/test_choco_instances.py) also exercises nested and

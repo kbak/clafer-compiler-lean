@@ -1147,6 +1147,45 @@ Covers:
 
 Needs: impl, utest
 
+## Z3 temporal trace checks
+
+`req~compiler-z3-traces~1`
+
+Check actual temporal traces and assertion witnesses from the pinned Java Z3
+backend (`Z3Backend`) against Lean's elaborated behavioral model and exact pinned
+Alloy 6. Consume identical directive-free `.cfr` input in both Lean and Z3; pass
+temporal horizon and per-declaration scopes through explicit configuration rather
+than authored source directives. Elaborate the source in Lean without Alloy
+bitwidth restrictions (`tests/Z3InspectNative.lean`, importing only compiler
+runtime modules) so unbounded-integer traces and assertions remain inspectable.
+
+Validate the closed XML export (`clafer-z3-traces/1`) for a complete declaration
+bijection by structural path, matching parent/super structure, abstractness,
+cardinalities, group bounds, reference modes/targets, effective concrete
+modifiers and applied scopes before decoding traces. Decode `useUids=true` traces
+into `clafer-behavioral-trace/2`, preserving fixed object types and parents across
+states, refined/inherited reference rows, live integers and lasso loops while
+rejecting malformed XML, duplicate or drifting identities, dangling endpoints and
+missing live integers.
+
+Run arbitrary-precision `Observation` unconditionally on every returned trace and
+supplied control, separating model and assertion verdicts (`holds`, `false`,
+`undefined`). Whenever a trace fits explicit finite bounds and Alloy's admitted
+fragment, also run exact pinned Alloy 6 comparison; otherwise record
+`outside_alloy_bounds` with the concrete bound or diagnostic reason without
+silently dropping or falsifying checks. Exercise bounded generation, bounded
+assertion checks (`HOLDS`, `COUNTEREXAMPLE`, `UNDEFINED`), unbounded `k`-induction
+(`PROVED`, `VACUOUS`, `COUNTEREXAMPLE`, `UNCONFIRMED_COUNTEREXAMPLE`), finite-state
+`l2s` liveness proofs and counterexamples, negative mutations, damaged exports,
+operational failures (`error`, `unsupported`, `timeout`) and sealed-bundle replay
+with tamper detection. Keep this adapter explicitly a tested external boundary;
+checking returned witnesses adds no proof of Z3's solver or verification claims.
+
+Covers:
+- `intent~compiler-foundation~1`
+
+Needs: impl, utest
+
 ## Authored static source parsing
 
 `req~compiler-parser~1`
