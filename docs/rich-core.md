@@ -134,7 +134,7 @@ analogy of progressively lowered representations; this implementation uses the
 repository's existing typed IR and proofs rather than introducing MLIR itself.
 
 The [Haskell candidate profile](../scripts/oracles/rich-profile.json) pins
-`gsdlab/clafer@41563e6a3bfd61b89d6fbf603e4e7d89f8cea501`, its source archive,
+`gsdlab/clafer@2e7ac7ee09ab52b346e1eb5a6537bee598082793`, its source archive,
 resolver, lock, Stack/GHC and reference solver settings. `scripts/oracles/rich.py`
 builds and validates that candidate separately. Fresh reference tests exercise
 its rich/core `.cfr` fixed points, rich-to-core lowering and JSON generation.
@@ -146,7 +146,7 @@ On the release fixtures, lowering the printed rich model gives the same core
 text as lowering the original source. Both printers retain written cardinality
 quantifiers and source order. Top-level abstract bounds lower to a counting
 constraint, while nested abstract bounds stay on their declaration. The
-[0.6.1 birth guard](https://github.com/gsdlab/clafer/blob/41563e6a3bfd61b89d6fbf603e4e7d89f8cea501/src/Language/Clafer/Intermediate/Core.hs#L375-L390)
+[0.6.1 birth guard](https://github.com/gsdlab/clafer/blob/2e7ac7ee09ab52b346e1eb5a6537bee598082793/src/Language/Clafer/Intermediate/Core.hs#L375-L390)
 requires current presence and absence in the previous state for a nested context.
 This excludes the second of two consecutive absent states under nested next
 operators. The root specialization assumes a live root.

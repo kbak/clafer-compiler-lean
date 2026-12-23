@@ -1151,7 +1151,7 @@ Definitions 3–5 and §6.1 attachment/binding rules and explicitly extends past
 syntax. Independent acceptance is tracked in [semantics #189](https://github.com/kbak/clafer-semantics/pull/189).
 
 The supplementary Haskell rich/core reference is
-[the merged 0.6.1 compiler](https://github.com/gsdlab/clafer/tree/41563e6a3bfd61b89d6fbf603e4e7d89f8cea501),
+[the tagged 0.6.1 compiler](https://github.com/gsdlab/clafer/tree/2e7ac7ee09ab52b346e1eb5a6537bee598082793),
 particularly `doc/rich-and-core-explicit.md`, `Intermediate/Core.hs`,
 `Intermediate/Initializers.hs`, `Intermediate/InitializerChecks.hs`,
 `Generator/AlloyLtl.hs` and `Generator/Explicit.hs`. Its MIT notice was checked;
