@@ -7,9 +7,9 @@
     "min_steps": 1,
     "overall": 1
   },
-  "compiler_archive_sha256": "918863feb04e536a31fc7b4b6894ea1739e6c04f479fa5ae39ce0c80260d54dc",
+  "compiler_archive_sha256": "3ee4d2a8a083dbaaa94ce408539b7afc787d688545ee3995e83092b69b0b391f",
   "ghc": "9.12.4",
-  "haskell_commit": "41563e6a3bfd61b89d6fbf603e4e7d89f8cea501",
+  "haskell_commit": "2e7ac7ee09ab52b346e1eb5a6537bee598082793",
   "haskell_version": "0.6.1",
   "java_major": 17,
   "options": {
@@ -35,7 +35,7 @@
   },
   "schema": "clafer-rich-core-reference/1",
   "solver": "sat4j",
-  "source_tree_sha256": "75744e251019c6fc19a09dd68ccf452e9ec50efac0df68d936796941d7a5b97f",
+  "source_tree_sha256": "8ff65f3c50a1dece4065f2a888715b77c92fa8905fee9598815141616b02477f",
   "stack": "3.11.1",
   "stack_lock": {
     "bytes": 473,
