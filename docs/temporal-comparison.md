@@ -110,8 +110,9 @@ distinguish them either.
 To apply the checker to another generator, its adapter must supply the resolved
 model and preserve the returned trace's identities, states and continuation.
 Start with a rule such as `F error`, a satisfying trace, and a trace that violates
-it. The existing exercise demonstrates this connection for Alloy output; it
-does not yet provide a temporal adapter for the Java Choco backend.
+it. This walkthrough exercises Alloy output; for the Java solution generator's
+temporal Z3 backend (bounded, `k`-induction and `l2s`), see
+[Z3 temporal trace checks](z3-traces.md).
 
 Acceptance establishes that the supplied trace satisfies the supplied model in
 the supported profile. It does not show that a generator finds every valid

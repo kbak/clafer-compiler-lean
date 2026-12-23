@@ -169,6 +169,7 @@ and semantic acceptance require explicit review; see the
 - [Instance-check reference](instance-checks-reference.md): runner setup, fixture mappings, replay and backend integration.
 - [Choco instance checks](choco.md): checking another generator and detecting lost objects or links.
 - [Choco adapter](choco-adapter.md): explicit-model provisioning, extraction, supported profiles and replay.
+- [Z3 temporal trace checks](z3-traces.md): checking bounded, `k`-induction and `l2s` Z3 temporal traces with arbitrary-precision Lean observation and exact Alloy 6.
 - [Oracles](oracles.md): external tools, fixture admission, replay and triage.
 - [IR](ir.md): executable declarations, resolved structural normalization and exact upstream admission proofs.
 - [Behavioral IR](behavioral-ir.md): first-slice admission, trace observations and signed interpretation.

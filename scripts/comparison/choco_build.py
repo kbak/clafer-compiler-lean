@@ -14,7 +14,7 @@ import oracle
 import rich
 
 HERE = Path(__file__).resolve().parent
-PIN = '7b190027b0eaacedf8be7dddcf60f40c944f94d7'
+PIN = '66f49db0bf77a4768d67e1b5d576efec452055cc'
 
 
 def require(condition, message):
@@ -24,7 +24,7 @@ def require(condition, message):
 
 def sources():
     return {p.name: oracle.digest(p) for p in
-            (Path(__file__), HERE/'ExplicitExport.hs', HERE/'ChocoInstances.java')}
+            (Path(__file__), HERE/'ExplicitExport.hs', HERE/'ChocoInstances.java', HERE/'Z3Traces.java')}
 
 
 def java_identity(home):
@@ -116,7 +116,7 @@ def prepare(static_tools, rich_tools, capture_cache, choco_source, java_home, ma
     shutil.copyfile(source/'solver/target/clafersg-0.6.1-jar-with-dependencies.jar', jar)
     (output/'classes').mkdir()
     run([java_home/'bin/javac', '--release', '21', '-cp', jar, '-d', output/'classes',
-         HERE/'ChocoInstances.java'], output, 'bridge-build')
+         HERE/'ChocoInstances.java', HERE/'Z3Traces.java'], output, 'bridge-build')
     # Import the unmodified upstream module by its declared name; its private
     # observer is the same checked library observation used by static capture.
     shutil.copyfile(oracle.UPSTREAM/'scripts/verification'/api['runtime'].current.EXPORTER, output/'Main.hs')
@@ -142,10 +142,11 @@ def prepare(static_tools, rich_tools, capture_cache, choco_source, java_home, ma
                     target = notices/dependency.stem/path
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(archive.read(name))
-    artifacts = [jar, output/'explicit-export', output/'classes/ChocoInstances.class']
+    artifacts = [jar, output/'explicit-export', output/'classes/ChocoInstances.class',
+                 output/'classes/Z3Traces.class']
     tools = dict(schema='clafer-choco-tools/1', choco_commit=PIN,
         rich_tools=str(rich_tools), rich_identity=oracle.digest(rich_tools),
-        choco_version='0.6.1', solver_version='6.0.2', java_home=str(java_home), java=identity,
+        choco_version='0.6.2-dev', solver_version='6.0.2', java_home=str(java_home), java=identity,
         static_tools=str(oracle.external(static_tools)), static_identity=oracle.digest(static_tools),
         source=sources(), choco_sources=before,
         artifacts={str(p.relative_to(output)): oracle.digest(p) for p in artifacts},
@@ -167,7 +168,8 @@ def load(path):
     for name, identity in value['artifacts'].items():
         require('..' not in Path(name).parts and not Path(name).is_absolute(), 'Invalid artifact path')
         require(oracle.digest(path.parent/name) == identity, 'Changed Choco artifact: '+name)
-    require(set(value['artifacts']) == {'chocosolver.jar', 'explicit-export', 'classes/ChocoInstances.class'},
+    require(set(value['artifacts']) == {'chocosolver.jar', 'explicit-export',
+                                        'classes/ChocoInstances.class', 'classes/Z3Traces.class'},
             'Incomplete Choco artifact inventory')
     return value
 
