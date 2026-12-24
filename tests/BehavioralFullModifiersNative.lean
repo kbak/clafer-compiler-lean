@@ -175,6 +175,96 @@ def staticFinalityCases : Except String (List (String × Bool × Temporal.Module
       (.binary .conj (.subset (.product (head v6 dR6) (.var 1)) (rawDeref dR6))
         (.unary .after (.subset (.product (head v6 dR6) (.var 0)) (rawDeref dR6)))))
 
+  -- 7. Unused abstract with dynamic sibling and zero final modifiers emits no static liveness fact.
+  let p7 ← BehavioralFull.parsed "abstract Unused\nD ?\n"
+  let m7 := p7.elaborated.model
+  let v7 := m7.structural
+  checkStatic "unused-abstract-not-all-static" (!allStatic v7 m7.modifiers)
+  checkStatic "unused-abstract-no-liveness-fact" ((staticLivenessFacts v7 m7.modifiers).isEmpty)
+
+  -- 8. Mixed abstract hierarchy emits a flat concrete staticPool without root/abstract duplication.
+  let p8 ← BehavioralFull.parsed "abstract Base\nabstract Sub : Base\nfinal a1 : Sub ?\nfinal a2 : Sub ?\nD ?\n"
+  let m8 := p8.elaborated.model
+  let v8 := m8.structural
+  let dA18 ← findDecl v8 "a1"
+  let dA28 ← findDecl v8 "a2"
+  let dD8 ← findDecl v8 "D"
+  checkStatic "mixed-hier-flat-pool" (staticPool v8 m8.modifiers == union [directPool dA18, directPool dA28])
+  checkStatic "mixed-hier-one-liveness-fact" ((staticLivenessFacts v8 m8.modifiers).length == 1)
+  checkStatic "mixed-hier-obligations-empty" ((compiledObligations v8 m8.modifiers).isEmpty)
+  let b8 : Bounds := {
+    declarations := [((v8.core.structural.get dA18).id, ⟨1, false⟩),
+      ((v8.core.structural.get dA28).id, ⟨1, false⟩),
+      ((v8.core.structural.get dD8).id, ⟨1, false⟩)],
+    objects := 4, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 1⟩ }
+  let c8 ← (compile ⟨m8, .run []⟩ b8 512).mapError (·.code)
+  let hierOk := Expressions.all [.mult .some (head v8 dA18), .mult .some (head v8 dD8),
+    .unary .after (.equal (head v8 dD8) (.empty .unary))]
+  let hierBad := Expressions.all [.mult .some (head v8 dA18),
+    .unary .after (.equal (head v8 dA18) (.empty .unary))]
+
+  -- 9. Static final integer reference drops heads obligation but keeps scalar reference stability.
+  let p9 ← BehavioralFull.parsed "final r -> int 1..1\n"
+  let m9 := p9.elaborated.model
+  let v9 := m9.structural
+  let dR9 ← findDecl v9 "r"
+  checkStatic "static-intref-all-static" (allStatic v9 m9.modifiers)
+  checkStatic "static-intref-chain" (staticChain v9 m9.modifiers dR9)
+  checkStatic "static-intref-field-var" (!staticRefField v9 m9.modifiers dR9)
+  checkStatic "static-intref-keeps-ref-only" ((compiledObligations v9 m9.modifiers).length == 1)
+
+  -- 10. Mixed abstract finalref (one static, one dynamic subtype) keeps rawDeref mutable.
+  let p10 ← BehavioralFull.parsed "final T 2..2\nabstract finalref R -> T\nfinal r1 : R 1..1\nr2 : R ?\n"
+  let m10 := p10.elaborated.model
+  let v10 := m10.structural
+  let dT10 ← findDecl v10 "T"
+  let dAbs10 ← findDecl v10 "R"
+  let dR110 ← findDecl v10 "r1"
+  let dR210 ← findDecl v10 "r2"
+  checkStatic "mixed-absref-owner-not-static" (!staticChain v10 m10.modifiers dAbs10)
+  checkStatic "mixed-absref-field-var" (!staticRefField v10 m10.modifiers dAbs10)
+  checkStatic "mixed-absref-r1-static-head" (staticChain v10 m10.modifiers dR110)
+  let b10 : Bounds := {
+    declarations := [((v10.core.structural.get dT10).id, ⟨2, true⟩),
+      ((v10.core.structural.get dAbs10).id, ⟨2, false⟩),
+      ((v10.core.structural.get dR110).id, ⟨1, true⟩),
+      ((v10.core.structural.get dR210).id, ⟨1, false⟩)],
+    objects := 5, bitwidth := 4, minSteps := 3, maxSteps := 3, values := some ⟨0, 1⟩ }
+  let c10 ← (compile ⟨m10, .run []⟩ b10 512).mapError (·.code)
+  let r2GapRefChange := Temporal.Formula.exists_ (directPool dT10)
+    (.exists_ (.diff (directPool dT10) (.var 0))
+      (Expressions.all [
+        .mult .some (head v10 dR210),
+        .subset (.product (head v10 dR210) (.var 1)) (rawDeref dAbs10),
+        .unary .after (.equal (head v10 dR210) (.empty .unary)),
+        .unary .after (.unary .after (Expressions.all [
+          .mult .some (head v10 dR210),
+          .subset (.product (head v10 dR210) (.var 0)) (rawDeref dAbs10)]))]))
+  let r1RefChange := Temporal.Formula.exists_ (directPool dT10)
+    (.exists_ (.diff (directPool dT10) (.var 0))
+      (.binary .conj (.subset (.product (head v10 dR110) (.var 1)) (rawDeref dAbs10))
+        (.unary .after (.subset (.product (head v10 dR110) (.var 0)) (rawDeref dAbs10)))))
+
+  -- 11. Deep nested final chains (static and under dynamic parent) converge cleanly in polynomial time.
+  let deepDynSrc := "D ?\n" ++
+    String.join ((List.range 12).map fun i => String.ofList (List.replicate (2 * (i + 1)) ' ') ++ s!"final c{i} ?\n") ++
+    String.join ((List.range 10).map fun i => s!"S{i} ?\n")
+  let p11 ← BehavioralFull.parsed deepDynSrc
+  let m11 := p11.elaborated.model
+  let v11 := m11.structural
+  let dC11 ← findDecl v11 "c11"
+  checkStatic "deep-dyn-final-not-static" (!staticChain v11 m11.modifiers dC11)
+  checkStatic "deep-dyn-no-liveness-fact" ((staticLivenessFacts v11 m11.modifiers).isEmpty)
+  let deepStaticSrc :=
+    String.join ((List.range 24).map fun i => String.ofList (List.replicate (2 * i) ' ') ++ s!"final A{i} ?\n")
+  let p12 ← BehavioralFull.parsed deepStaticSrc
+  let m12 := p12.elaborated.model
+  let v12 := m12.structural
+  let dA23 ← findDecl v12 "A23"
+  checkStatic "deep-static-final-chain" (staticChain v12 m12.modifiers dA23)
+  checkStatic "deep-static-all-static" (allStatic v12 m12.modifiers)
+  checkStatic "deep-static-obligations-empty" ((compiledObligations v12 m12.modifiers).isEmpty)
+
   return [
     ("full-static-final-chain-stable", true, { c1.module.raw with facts := c1.module.raw.facts ++ [b1Stable] }),
     ("full-static-final-chain-toggle", false, { c1.module.raw with facts := c1.module.raw.facts ++ [b1Toggle] }),
@@ -184,7 +274,11 @@ def staticFinalityCases : Except String (List (String × Bool × Temporal.Module
     ("full-static-final-inhref-change", false, { c4.module.raw with facts := c4.module.raw.facts ++ [inhRefChange] }),
     ("full-static-final-dynamic-gap", true, { c5.module.raw with facts := c5.module.raw.facts ++ [gapReset] }),
     ("full-static-final-dynamic-drop", false, { c5.module.raw with facts := c5.module.raw.facts ++ [liveDrop] }),
-    ("full-static-final-target-change", false, { c6.module.raw with facts := c6.module.raw.facts ++ [targetChange] })
+    ("full-static-final-target-change", false, { c6.module.raw with facts := c6.module.raw.facts ++ [targetChange] }),
+    ("full-static-final-hier-dynamic", true, { c8.module.raw with facts := c8.module.raw.facts ++ [hierOk] }),
+    ("full-static-final-hier-mutate", false, { c8.module.raw with facts := c8.module.raw.facts ++ [hierBad] }),
+    ("full-static-final-mixed-absref-gap", true, { c10.module.raw with facts := c10.module.raw.facts ++ [r2GapRefChange] }),
+    ("full-static-final-mixed-absref-static-change", false, { c10.module.raw with facts := c10.module.raw.facts ++ [r1RefChange] })
   ]
 
 -- [utest->req~compiler-full-behavioral-correctness~1]

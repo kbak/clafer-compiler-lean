@@ -26,12 +26,13 @@ theorem staticPool_term (v : IR.BehavioralStructural.Validated k)
   apply union_term _ _ _ (.empty _)
   intro r hr
   obtain ⟨d, _, rfl⟩ := List.mem_map.mp hr
-  exact pool_term v d
+  exact .sig _
 
 theorem staticLivenessFacts_built (v : IR.BehavioralStructural.Validated k)
     (table : Vector (List Surface.Modifiers.Modifier) k)
     (f : Formula) (member : f ∈ staticLivenessFacts v table) : f.Built := by
   unfold staticLivenessFacts at member
+  dsimp only at member
   split at member
   · have eq := List.mem_singleton.mp member
     subst f
@@ -43,6 +44,7 @@ theorem staticLivenessFacts_defined (v : IR.BehavioralStructural.Validated k)
     (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat)
     (f : Formula) (member : f ∈ staticLivenessFacts v table) : f.Defined s w τ e t := by
   unfold staticLivenessFacts at member
+  dsimp only at member
   split at member
   · have eq := List.mem_singleton.mp member
     subst f
@@ -66,59 +68,105 @@ private theorem hasEffectiveModifier_iff (v : IR.BehavioralStructural.Validated 
   · intro hm
     exact ⟨m, hm, (modifier_beq_iff m m).mpr rfl⟩
 
-private theorem staticChainRepeat_noninteger (v : IR.BehavioralStructural.Validated k)
-    (table : Vector (List Surface.Modifiers.Modifier) k) :
-    ∀ n d, Nat.repeat (staticChainStep v table) n (fun _ => false) d = true →
-      integerDeclaration v d = false
-  | 0, _, h => by dsimp [Nat.repeat] at h; cases h
-  | n + 1, d, h => by
-    simp only [Nat.repeat, staticChainStep, Bool.or_eq_true, Bool.and_eq_true,
-      Bool.not_eq_true'] at h
-    rcases h with prev | ⟨nonint, _⟩
-    · exact staticChainRepeat_noninteger v table n d prev
-    · exact nonint
+private theorem vector_getElem_ofFn_fin {α : Type} {n : Nat} (f : Fin n → α) (i : Fin n) :
+    (Vector.ofFn f)[i] = f i := by simp
+
+private theorem staticChainStep_noninteger (v : IR.BehavioralStructural.Validated k)
+    (hasFinal known : Vector Bool k)
+    (hknown : ∀ d : Fin k, known[d] = true → integerDeclaration v d = false) :
+    ∀ d : Fin k, (staticChainStep v hasFinal known)[d] = true →
+      integerDeclaration v d = false := by
+  intro d h
+  simp only [staticChainStep, vector_getElem_ofFn_fin, Bool.or_eq_true, Bool.and_eq_true,
+    Bool.not_eq_true'] at h
+  rcases h with prev | ⟨nonint, _⟩
+  · exact hknown d prev
+  · exact nonint
+
+private theorem staticChainTableLoop_noninteger (v : IR.BehavioralStructural.Validated k)
+    (hasFinal : Vector Bool k) :
+    ∀ n (known : Vector Bool k),
+      (∀ d : Fin k, known[d] = true → integerDeclaration v d = false) →
+      ∀ d : Fin k, (staticChainTableLoop v hasFinal n known)[d] = true →
+        integerDeclaration v d = false
+  | 0, _, hknown, d, h => hknown d h
+  | n + 1, known, hknown, d, h => by
+    unfold staticChainTableLoop at h
+    dsimp only at h
+    split at h
+    · exact hknown d h
+    · exact staticChainTableLoop_noninteger v hasFinal n _
+        (staticChainStep_noninteger v hasFinal known hknown) d h
 
 theorem staticChain_noninteger (v : IR.BehavioralStructural.Validated k)
     (table : Vector (List Surface.Modifiers.Modifier) k) (d : Fin k)
     (h : staticChain v table d = true) : integerDeclaration v d = false :=
-  staticChainRepeat_noninteger v table k d h
+  staticChainTableLoop_noninteger v _ k (Vector.replicate k false)
+    (fun _ h0 => by simp at h0) d h
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
-private theorem staticChainRepeat_sound (v : IR.BehavioralStructural.Validated k)
-    (table : Vector (List Surface.Modifiers.Modifier) k) :
-    ∀ n d, Nat.repeat (staticChainStep v table) n (fun _ => false) d = true →
+private theorem staticChainStep_sound (v : IR.BehavioralStructural.Validated k)
+    (table : Vector (List Surface.Modifiers.Modifier) k)
+    (hasFinal known : Vector Bool k)
+    (hfinal : ∀ d : Fin k, hasFinal[d] = true → hasEffectiveModifier v table d .final = true)
+    (hknown : ∀ d : Fin k, known[d] = true →
       Clafer.Behavioral.CapacityBounds.StaticFinalChain
         (SemanticsBridge.BehavioralStructural.interpret v.core)
-        (SemanticsBridge.Behavioral.Modifiers.declared table) d
-  | 0, _, h => by dsimp [Nat.repeat] at h; cases h
-  | n + 1, d, h => by
-    simp only [Nat.repeat, staticChainStep, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with prev | ⟨_, cases⟩
-    · exact staticChainRepeat_sound v table n d prev
-    · rcases cases with (hroot | hchild) | ⟨_, habs⟩
-      · have eq : d = v.core.structural.root := beq_iff_eq.mp hroot
-        subst eq
-        exact .root
-      · cases hpar : (v.core.structural.get d).parent with
-        | none => simp [hpar] at hchild
-        | some q =>
-          simp only [hpar, Bool.and_eq_true] at hchild
-          have hfin : Clafer.Behavioral.Modifiers.Effective
-              (SemanticsBridge.BehavioralStructural.interpret v.core).family
-              (SemanticsBridge.Behavioral.Modifiers.declared table) d .final :=
-            (SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .final).mp
-              ((hasEffectiveModifier_iff v table d .final).mp hchild.1)
-          exact .concrete hfin hpar (staticChainRepeat_sound v table n q hchild.2)
-      · apply Clafer.Behavioral.CapacityBounds.StaticFinalChain.abstract
-        intro a hanc hconc
-        have row := List.all_eq_true.mp habs a (List.mem_finRange a)
-        have hmem : d ∈ v.analysis.ancestors[a] :=
-          SemanticsBridge.BehavioralStructural.ancestor_complete v.checked.2.1 hanc
-        have hcont : v.analysis.ancestors[a].contains d = true := List.contains_iff_mem.mpr hmem
-        simp only [hcont, Bool.not_true, Bool.false_or] at row
-        have hconc' : v.core.authoredAbstract[a] = false := hconc
-        simp only [hconc', Bool.false_or] at row
-        exact staticChainRepeat_sound v table n a row
+        (SemanticsBridge.Behavioral.Modifiers.declared table) d) :
+    ∀ d : Fin k, (staticChainStep v hasFinal known)[d] = true →
+      Clafer.Behavioral.CapacityBounds.StaticFinalChain
+        (SemanticsBridge.BehavioralStructural.interpret v.core)
+        (SemanticsBridge.Behavioral.Modifiers.declared table) d := by
+  intro d h
+  simp only [staticChainStep, vector_getElem_ofFn_fin, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with prev | ⟨_, cases⟩
+  · exact hknown d prev
+  · rcases cases with (hroot | hchild) | ⟨_, habs⟩
+    · have eq : d = v.core.structural.root := beq_iff_eq.mp hroot
+      subst eq
+      exact .root
+    · cases hpar : (v.core.structural.get d).parent with
+      | none => simp [hpar] at hchild
+      | some q =>
+        simp only [hpar, Bool.and_eq_true] at hchild
+        have hfin : Clafer.Behavioral.Modifiers.Effective
+            (SemanticsBridge.BehavioralStructural.interpret v.core).family
+            (SemanticsBridge.Behavioral.Modifiers.declared table) d .final :=
+          (SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .final).mp
+            ((hasEffectiveModifier_iff v table d .final).mp (hfinal d hchild.1))
+        exact .concrete hfin hpar (hknown q hchild.2)
+    · apply Clafer.Behavioral.CapacityBounds.StaticFinalChain.abstract
+      intro a hanc hconc
+      have row := List.all_eq_true.mp habs a (List.mem_finRange a)
+      have hmem : d ∈ v.analysis.ancestors[a] :=
+        SemanticsBridge.BehavioralStructural.ancestor_complete v.checked.2.1 hanc
+      have hcont : v.analysis.ancestors[a].contains d = true := List.contains_iff_mem.mpr hmem
+      simp only [hcont, Bool.not_true, Bool.false_or] at row
+      have hconc' : v.core.authoredAbstract[a] = false := hconc
+      simp only [hconc', Bool.false_or] at row
+      exact hknown a row
+
+private theorem staticChainTableLoop_sound (v : IR.BehavioralStructural.Validated k)
+    (table : Vector (List Surface.Modifiers.Modifier) k)
+    (hasFinal : Vector Bool k)
+    (hfinal : ∀ d : Fin k, hasFinal[d] = true → hasEffectiveModifier v table d .final = true) :
+    ∀ n (known : Vector Bool k),
+      (∀ d : Fin k, known[d] = true →
+        Clafer.Behavioral.CapacityBounds.StaticFinalChain
+          (SemanticsBridge.BehavioralStructural.interpret v.core)
+          (SemanticsBridge.Behavioral.Modifiers.declared table) d) →
+      ∀ d : Fin k, (staticChainTableLoop v hasFinal n known)[d] = true →
+        Clafer.Behavioral.CapacityBounds.StaticFinalChain
+          (SemanticsBridge.BehavioralStructural.interpret v.core)
+          (SemanticsBridge.Behavioral.Modifiers.declared table) d
+  | 0, _, hknown, d, h => hknown d h
+  | n + 1, known, hknown, d, h => by
+    unfold staticChainTableLoop at h
+    dsimp only at h
+    split at h
+    · exact hknown d h
+    · exact staticChainTableLoop_sound v table hasFinal hfinal n _
+        (staticChainStep_sound v table hasFinal known hfinal hknown) d h
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 /-- Executable static finality detection implies the upstream `StaticFinalChain`
@@ -129,7 +177,10 @@ theorem staticChain_sound (v : IR.BehavioralStructural.Validated k)
     Clafer.Behavioral.CapacityBounds.StaticFinalChain
       (SemanticsBridge.BehavioralStructural.interpret v.core)
       (SemanticsBridge.Behavioral.Modifiers.declared table) d :=
-  staticChainRepeat_sound v table k d h
+  staticChainTableLoop_sound v table
+    (Vector.ofFn fun d => hasEffectiveModifier v table d .final)
+    (fun d hd => by simpa using hd)
+    k (Vector.replicate k false) (fun _ h0 => by simp at h0) d h
 
 theorem compiledModifierExpansions_subset (v : IR.BehavioralStructural.Validated k)
     (table : Vector (List Surface.Modifiers.Modifier) k) (d : Fin k)
@@ -140,7 +191,7 @@ theorem compiledModifierExpansions_subset (v : IR.BehavioralStructural.Validated
   cases m with
   | initial => exact h
   | final =>
-    simp only [compiledModifierExpansions, List.mem_append] at h
+    simp only [compiledModifierExpansions, compiledModifierExpansionsWith, List.mem_append] at h
     rcases h with h1 | h2
     · split at h1
       · contradiction
@@ -153,7 +204,7 @@ theorem compiledModifierExpansions_subset (v : IR.BehavioralStructural.Validated
         subst item
         simp [modifierExpansions]
   | finalref =>
-    simp only [compiledModifierExpansions] at h
+    simp only [compiledModifierExpansions, compiledModifierExpansionsWith] at h
     split at h
     · contradiction
     · exact h
@@ -183,25 +234,29 @@ private theorem staticPool_meaning {v : IR.BehavioralStructural.Validated k}
     (rep : TraceRep v source target) (table : Vector (List Surface.Modifiers.Modifier) k)
     (w : Nat) (e : Environment) (t : Nat) :
     Relations.Unary rep.label
-      {x : Fin o | ∃ d, integerDeclaration v d = false ∧ staticChain v table d = true ∧
-        d ∈ v.analysis.ancestors[source.objects.identities.directType[x]]}
+      {x : Fin o | isStaticConcreteWith v (staticChainTable v table)
+        source.objects.identities.directType[x] = true}
       ((staticPool v table).eval (schema v) w target.unfold e t) := by
   intro row
-  unfold staticPool union
+  unfold staticPool staticPoolWith union
   rw [union_rows _ (by
     intro r hr
     obtain ⟨d, _, rfl⟩ := List.mem_map.mp hr
-    exact pool_term v d) _ (.empty _)]
+    exact .sig _) _ (.empty _)]
   have empty : (Rel.empty .unary).eval (schema v) w target.unfold e t = [] := rfl
   rw [empty]
   simp only [List.not_mem_nil, false_or, List.mem_map, List.mem_filter,
-    List.mem_finRange, true_and, Bool.and_eq_true, Bool.not_eq_true']
+    List.mem_finRange, true_and]
   constructor
-  · rintro ⟨r, ⟨d, ⟨hni, hsc⟩, rfl⟩, hr⟩
-    obtain ⟨x, hx, rfl⟩ := (rep.pool_meaning w e t d hni row).mp hr
-    exact ⟨x, ⟨d, hni, hsc, hx⟩, rfl⟩
-  · rintro ⟨x, ⟨d, hni, hsc, hx⟩, rfl⟩
-    exact ⟨pool v d, ⟨d, ⟨hni, hsc⟩, rfl⟩, (rep.pool_meaning w e t d hni _).mpr ⟨x, hx, rfl⟩⟩
+  · rintro ⟨r, ⟨d, hsc, rfl⟩, hr⟩
+    obtain ⟨x, hx, rfl⟩ := (rep.direct_meaning w e t d row).mp hr
+    change source.objects.identities.directType[x] = d at hx
+    subst d
+    exact ⟨x, hsc, rfl⟩
+  · rintro ⟨x, hx, rfl⟩
+    exact ⟨directPool source.objects.identities.directType[x],
+      ⟨source.objects.identities.directType[x], hx, rfl⟩,
+      (rep.direct_meaning w e t _ _).mpr ⟨x, rfl, rfl⟩⟩
 
 private theorem completeTrace_live_iff {v : IR.BehavioralStructural.Validated k}
     {source : ObservedLasso k o steps} {target : Lasso}
@@ -223,6 +278,7 @@ theorem TraceRep.static_live_invariant {v : IR.BehavioralStructural.Validated k}
     {source : ObservedLasso k o steps} {target : Lasso}
     (rep : TraceRep v source target) (table : Vector (List Surface.Modifiers.Modifier) k)
     (p : Fin k) (w : Nat)
+    (ordinary : ∀ x : Fin o, integerDeclaration v source.objects.identities.directType[x] = false)
     (decl : target.unfold.Declarations (schemaFor v table))
     (liveness : ∀ f ∈ staticLivenessFacts v table, f.Holds (schema v) w target.unfold [] 0)
     (valid : Clafer.Behavioral.Structural.Valid
@@ -237,55 +293,63 @@ theorem TraceRep.static_live_invariant {v : IR.BehavioralStructural.Validated k}
     cases hAll : allStatic v table with
     | true =>
       have hmut : (schemaFor v table).mutableFields[1]? = some false := by
-        simp [schemaFor, hAll]
+        simpa [schemaFor, allStatic] using hAll
       have h1 := decl.2.2.2.1 1 hmut t [rep.label source.objects.identities.root, rep.label x]
       have h2 := decl.2.2.2.1 1 hmut (t + 1) [rep.label source.objects.identities.root, rep.label x]
       rw [completeTrace_live_iff rep p t x, completeTrace_live_iff rep p (t + 1) x]
       exact h1.trans h2.symm
     | false =>
-      by_cases hroot : d = v.core.structural.root
-      · subst hroot
+      let c := source.objects.identities.directType[x]
+      by_cases hroot : c = v.core.structural.root
+      · have hancRoot : (Sets.model v).Ancestor
+            ((completeTrace v p source).identities.directType (Sum.inl x))
+            v.core.structural.root := by
+          change (Sets.model v).Ancestor c v.core.structural.root
+          rw [hroot]
+          exact Relation.ReflTransGen.refl
         constructor
         · intro ht
           have heq : Sum.inl x = (completeTrace v p source).identities.root :=
-            ((valid.states t).root_head (Sum.inl x)).mp ⟨ht, hanc⟩
+            ((valid.states t).root_head (Sum.inl x)).mp ⟨ht, hancRoot⟩
           rw [heq]
           exact valid.root_live (t + 1)
         · intro ht1
           have heq : Sum.inl x = (completeTrace v p source).identities.root :=
-            ((valid.states (t + 1)).root_head (Sum.inl x)).mp ⟨ht1, hanc⟩
+            ((valid.states (t + 1)).root_head (Sum.inl x)).mp ⟨ht1, hancRoot⟩
           rw [heq]
           exact valid.root_live t
-      · have hni : integerDeclaration v d = false := staticChain_noninteger v table d hd
-        have hnonroot : hasNonRootStatic v table = true := by
-          unfold hasNonRootStatic
-          apply List.any_eq_true.mpr
-          refine ⟨d, List.mem_finRange d, ?_⟩
-          simp [hroot, hni, hd]
+      · have hancMem : d ∈ v.analysis.ancestors[c] :=
+          SemanticsBridge.BehavioralStructural.ancestor_complete v.checked.2.1 hanc
+        have hconc : v.core.authoredAbstract[c] = false := valid.identities.concrete (Sum.inl x)
+        have hord : integerDeclaration v c = false := ordinary x
+        have hinPool : isStaticConcreteWith v (staticChainTable v table) c = true := by
+          unfold isStaticConcreteWith
+          simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true']
+          refine ⟨⟨⟨hroot, hconc⟩, hord⟩, List.any_eq_true.mpr ⟨d, hancMem, hd⟩⟩
+        have hnonroot : hasNonRootStaticWith v (staticChainTable v table) = true := by
+          unfold hasNonRootStaticWith
+          exact List.any_eq_true.mpr ⟨c, List.mem_finRange c, hinPool⟩
+        have hAll' : allStaticWith v (staticChainTable v table) = false := hAll
         have hmem : Formula.unary .always
             (.equal (.inter (staticPool v table) (live v))
-              (.prime (.inter (staticPool v table) (live v)))) ∈ staticLivenessFacts v table := by
-          simp [staticLivenessFacts, hAll, hnonroot]
+              (.inter (staticPool v table) (.prime (live v)))) ∈ staticLivenessFacts v table := by
+          simp [staticLivenessFacts, staticPool, hAll', hnonroot]
         have halw := liveness _ hmem
         have heq_t : (Formula.equal (.inter (staticPool v table) (live v))
-            (.prime (.inter (staticPool v table) (live v)))).Holds
+            (.inter (staticPool v table) (.prime (live v)))).Holds
             (schema v) w target.unfold [] t :=
           (always_holds (.equal _ _)).mp halw t (Nat.zero_le t)
         have hrow := heq_t [.object (rep.label x)]
-        rw [prime_eval] at hrow
         have hpool_t := staticPool_meaning rep table w [] t
-        have hpool_t1 := staticPool_meaning rep table w [] (t + 1)
+        have hlive_t1 : Relations.Unary rep.label {y : Fin o | (source.objects.at (t + 1)).live[y] = true}
+            ((Rel.prime (live v)).eval (schema v) w target.unfold [] t) := by
+          rw [prime_eval]
+          exact rep.live_meaning w [] (t + 1)
         have hinter_t := Relations.unary_inter rep.label_injective
           (staticPool_term v table) (live_term v) hpool_t (rep.live_meaning w [] t)
         have hinter_t1 := Relations.unary_inter rep.label_injective
-          (staticPool_term v table) (live_term v) hpool_t1 (rep.live_meaning w [] (t + 1))
+          (staticPool_term v table) (.prime (live_term v)) hpool_t hlive_t1
         rw [hinter_t, hinter_t1] at hrow
-        have hancMem : d ∈ v.analysis.ancestors[source.objects.identities.directType[x]] :=
-          SemanticsBridge.BehavioralStructural.ancestor_complete v.checked.2.1 hanc
-        have hinPool : x ∈ {y : Fin o | ∃ d', integerDeclaration v d' = false ∧
-            staticChain v table d' = true ∧
-            d' ∈ v.analysis.ancestors[source.objects.identities.directType[y]]} :=
-          ⟨d, hni, hd, hancMem⟩
         have hlive_iff : (source.objects.at t).live[x] = true ↔
             (source.objects.at (t + 1)).live[x] = true := by
           constructor
@@ -304,6 +368,7 @@ theorem TraceRep.staticFinalHeads_sound {v : IR.BehavioralStructural.Validated k
     {source : ObservedLasso k o steps} {target : Lasso}
     (rep : TraceRep v source target) (table : Vector (List Surface.Modifiers.Modifier) k)
     (p : Fin k) (w : Nat)
+    (ordinary : ∀ x : Fin o, integerDeclaration v source.objects.identities.directType[x] = false)
     (decl : target.unfold.Declarations (schemaFor v table))
     (liveness : ∀ f ∈ staticLivenessFacts v table, f.Holds (schema v) w target.unfold [] 0)
     (valid : Clafer.Behavioral.Structural.Valid
@@ -320,10 +385,10 @@ theorem TraceRep.staticFinalHeads_sound {v : IR.BehavioralStructural.Validated k
     Clafer.Behavioral.Trace.ParentAt]
   constructor
   · rintro ⟨⟨_, hxt, hpar⟩, hanc, hne⟩
-    exact ⟨⟨hpt1, (rep.static_live_invariant table p w decl liveness valid d hd t x hanc).mp hxt, hpar⟩,
+    exact ⟨⟨hpt1, (rep.static_live_invariant table p w ordinary decl liveness valid d hd t x hanc).mp hxt, hpar⟩,
       hanc, hne⟩
   · rintro ⟨⟨_, hxt1, hpar⟩, hanc, hne⟩
-    exact ⟨⟨hpt, (rep.static_live_invariant table p w decl liveness valid d hd t x hanc).mpr hxt1, hpar⟩,
+    exact ⟨⟨hpt, (rep.static_live_invariant table p w ordinary decl liveness valid d hd t x hanc).mpr hxt1, hpar⟩,
       hanc, hne⟩
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
@@ -353,7 +418,7 @@ theorem TraceRep.staticFinalRef_sound {v : IR.BehavioralStructural.Validated k}
     exact ⟨fun h => (hempty t h).elim, fun h => (hempty (t + 1) h).elim⟩
   | some owner =>
     have hsf : staticRefField v table owner = true := by
-      simpa [staticFinalRef, hown] using hd
+      simpa [staticFinalRef, staticFinalRefWith, staticRefField, hown] using hd
     have howner := SemanticsBridge.BehavioralStructural.owner_sound
       v.checked.2.1 v.checked.1.2.2.2.2.1 hown
     simp only [Set.mem_ofPred_eq, Clafer.Behavioral.Structural.current,
@@ -362,7 +427,7 @@ theorem TraceRep.staticFinalRef_sound {v : IR.BehavioralStructural.Validated k}
       Clafer.Behavioral.InheritedReference.deref_owner howner]
     simp only [Set.mem_ofPred_eq, hxt, hxt1, hanc, and_self, true_and]
     have hnonint_target : (v.core.structural.get owner).reference.target ≠ some p := by
-      unfold staticRefField at hsf
+      unfold staticRefField staticRefFieldWith at hsf
       simp only [Bool.and_eq_true] at hsf
       cases ht : (v.core.structural.get owner).reference.target with
       | none => simp [ht] at hsf
@@ -375,7 +440,7 @@ theorem TraceRep.staticFinalRef_sound {v : IR.BehavioralStructural.Validated k}
         rw [hsf.2] at hi
         contradiction
     have hmut : (schemaFor v table).mutableFields[2 + owner.val]? = some false := by
-      simp [schemaFor, Nat.add_comm 2, owner.isLt, hsf]
+      simpa [schemaFor, staticRefField, Nat.add_comm 2, owner.isLt] using hsf
     have ref_iff (u : Nat) (x₀ y₀ : Fin o) :
         (owner, x₀, y₀) ∈ (source.objects.at u).references ↔
           [rep.label x₀, rep.label y₀] ∈ (target.unfold.state u).fields[2 + owner.val]?.getD [] := by
@@ -546,6 +611,7 @@ theorem TraceRep.compiled_modifiers_sound {v : IR.BehavioralStructural.Validated
     (valid : Clafer.Behavioral.Structural.Valid (SemanticsBridge.BehavioralStructural.interpret v.core)
       (completeTrace v p source))
     (table : Vector (List Surface.Modifiers.Modifier) k)
+    (ordinary : ∀ x : Fin o, integerDeclaration v source.objects.identities.directType[x] = false)
     (decl : target.unfold.Declarations (schemaFor v table))
     (liveness : ∀ f ∈ staticLivenessFacts v table, f.Holds (schema v) b.bitwidth target.unfold [] 0)
     (primitiveMetadata : ∀ d, integerDeclaration v d = true →
@@ -568,31 +634,34 @@ theorem TraceRep.compiled_modifiers_sound {v : IR.BehavioralStructural.Validated
   · intro heff
     have hm := (SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .initial).mpr heff
     exact (sourceModifierItem_initial v p source d).mp
-      (itemMem d .initial _ hm (by simp [compiledModifierExpansions]))
+      (itemMem d .initial _ hm (by simp [compiledModifierExpansions, compiledModifierExpansionsWith]))
   · intro heff
     have hm := (SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .final).mpr heff
     constructor
     · cases hs : staticFinalHeads v table d with
-      | true => exact rep.staticFinalHeads_sound table p b.bitwidth decl liveness valid d hs
+      | true => exact rep.staticFinalHeads_sound table p b.bitwidth ordinary decl liveness valid d hs
       | false =>
+        have hs' : (staticChainTable v table)[d] = false := hs
         exact (sourceModifierItem_finalHeads v p source valid d).mp
-          (itemMem d .final _ hm (by simp [compiledModifierExpansions, hs]))
+          (itemMem d .final _ hm (by simp [compiledModifierExpansions, compiledModifierExpansionsWith, hs']))
     · cases hs : staticFinalRef v table d with
       | true => exact rep.staticFinalRef_sound table p primitive decl d hs
       | false =>
+        have hs' : staticFinalRefWith v table (staticChainTable v table) d = false := hs
         exact (sourceModifierItem_finalRef v p source valid d).mp
-          (itemMem d .final _ hm (by simp [compiledModifierExpansions, hs]))
+          (itemMem d .final _ hm (by simp [compiledModifierExpansions, compiledModifierExpansionsWith, hs']))
   · intro heff
     have hm := (SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .finalref).mpr heff
     cases hs : staticFinalRef v table d with
     | true => exact rep.staticFinalRef_sound table p primitive decl d hs
     | false =>
+      have hs' : staticFinalRefWith v table (staticChainTable v table) d = false := hs
       exact (sourceModifierItem_finalRef v p source valid d).mp
-        (itemMem d .finalref _ hm (by simp [compiledModifierExpansions, hs]))
+        (itemMem d .finalref _ hm (by simp [compiledModifierExpansions, compiledModifierExpansionsWith, hs']))
   · intro heff
     have hm := (SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .finaltarget).mpr heff
     exact (sourceModifierItem_finalTarget v p source valid d).mp
-      (itemMem d .finaltarget _ hm (by simp [compiledModifierExpansions]))
+      (itemMem d .finaltarget _ hm (by simp [compiledModifierExpansions, compiledModifierExpansionsWith]))
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 /-- Completeness of optimized modifier lowering: every remaining compiled
@@ -645,8 +714,7 @@ theorem encode_declarations_schemaFor (v : IR.BehavioralStructural.Validated k)
   | 0 => exact base.2.2.2.1 0 rfl t row
   | 1 =>
     have hAll : allStatic v table = true := by
-      simp [schemaFor] at hi
-      exact hi
+      simpa [schemaFor, allStatic] using hi
     have hlive_eq (x : Fin o) :
         (source.objects.at t).live[x] = (source.objects.at 0).live[x] := by
       let d := source.objects.identities.directType[x]
@@ -674,19 +742,20 @@ theorem encode_declarations_schemaFor (v : IR.BehavioralStructural.Validated k)
   | n + 2 =>
     have hlt : n < k := by
       by_contra hge
-      have hnone : ((List.finRange k).map fun d => !staticRefField v table d)[n]? = none :=
+      have hnone : ((List.finRange k).map fun d =>
+          !staticRefFieldWith v table (staticChainTable v table) d)[n]? = none :=
         List.getElem?_eq_none (by simp; omega)
       simp [schemaFor, hnone] at hi
     let d : Fin k := ⟨n, hlt⟩
     have hsf : staticRefField v table d = true := by
-      simpa [schemaFor, d, hlt] using hi
+      simpa [schemaFor, staticRefField, d, hlt] using hi
     have hsc : staticChain v table d = true := by
-      unfold staticRefField at hsf
+      unfold staticRefField staticRefFieldWith at hsf
       simp only [Bool.and_eq_true] at hsf
       exact hsf.1.1
     have hfinRef : Clafer.Behavioral.Modifiers.FinalRef
         (SemanticsBridge.BehavioralStructural.interpret v.core) (completeTrace v p source) d := by
-      unfold staticRefField at hsf
+      unfold staticRefField staticRefFieldWith at hsf
       simp only [Bool.and_eq_true, Bool.or_eq_true] at hsf
       rcases hsf.1.2 with hf | hfr
       · exact ((hmod d).2.1 ((SemanticsBridge.Behavioral.Modifiers.effective_agrees v table d .final).mp
@@ -695,7 +764,7 @@ theorem encode_declarations_schemaFor (v : IR.BehavioralStructural.Validated k)
           ((hasEffectiveModifier_iff v table d .finalref).mp hfr))
     have howner : Clafer.Behavioral.InheritedReference.Owner
         (SemanticsBridge.BehavioralStructural.interpret v.core).family d d := by
-      unfold staticRefField at hsf
+      unfold staticRefField staticRefFieldWith at hsf
       simp only [Bool.and_eq_true] at hsf
       cases ht : (v.core.structural.get d).reference.target with
       | none => simp [ht] at hsf
@@ -773,25 +842,32 @@ theorem TraceRep.staticLivenessFacts_complete {v : IR.BehavioralStructural.Valid
     (f : Formula) (member : f ∈ staticLivenessFacts v table) :
     f.Holds (schema v) w target.unfold [] 0 := by
   unfold staticLivenessFacts at member
+  dsimp only at member
   split at member
   · have eq := List.mem_singleton.mp member
     subst f
     apply (always_holds (.equal _ _)).mpr
     intro t _ row
-    rw [prime_eval]
+    have hpool_t := staticPool_meaning rep table w [] t
+    have hlive_t1 : Relations.Unary rep.label {y : Fin o | (source.objects.at (t + 1)).live[y] = true}
+        ((Rel.prime (live v)).eval (schema v) w target.unfold [] t) := by
+      rw [prime_eval]
+      exact rep.live_meaning w [] (t + 1)
     have hinter_t := Relations.unary_inter rep.label_injective
-      (staticPool_term v table) (live_term v)
-      (staticPool_meaning rep table w [] t) (rep.live_meaning w [] t)
+      (staticPool_term v table) (live_term v) hpool_t (rep.live_meaning w [] t)
     have hinter_t1 := Relations.unary_inter rep.label_injective
-      (staticPool_term v table) (live_term v)
-      (staticPool_meaning rep table w [] (t + 1)) (rep.live_meaning w [] (t + 1))
+      (staticPool_term v table) (.prime (live_term v)) hpool_t hlive_t1
+    change row ∈ ((staticPool v table).inter (live v)).eval (schema v) w target.unfold [] t ↔
+      row ∈ ((staticPool v table).inter (.prime (live v))).eval (schema v) w target.unfold [] t
     rw [hinter_t, hinter_t1]
     have step (u j : Nat) (x : Fin o)
-        (hpool : ∃ d, integerDeclaration v d = false ∧ staticChain v table d = true ∧
-          d ∈ v.analysis.ancestors[source.objects.identities.directType[x]])
+        (hpool : isStaticConcreteWith v (staticChainTable v table)
+          source.objects.identities.directType[x] = true)
         (hlive : (source.objects.at u).live[x] = true) :
         (source.objects.at j).live[x] = true := by
-      obtain ⟨d, _, hsc, hancMem⟩ := hpool
+      unfold isStaticConcreteWith at hpool
+      simp only [Bool.and_eq_true] at hpool
+      obtain ⟨d, hancMem, hsc⟩ := List.any_eq_true.mp hpool.2
       have hanc := SemanticsBridge.BehavioralStructural.ancestor_sound
         v.checked.2.1 v.checked.1.2.2.2.2.1 hancMem
       exact Clafer.Behavioral.CapacityBounds.staticFinalChain_always_live

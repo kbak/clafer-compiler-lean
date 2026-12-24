@@ -153,14 +153,16 @@ the entire trace.
 
 `Backend.Alloy.Behavioral.Full.StaticFinality` specializes the full schema and
 modifier lowering for statically immutable declarations without altering the
-signature or field layout. `staticChain` computes a bounded least fixed point
-corresponding to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`:
+signature or field layout. `staticChainTable` / `staticChain` computes a
+memoized bounded least fixed point corresponding to upstream
+`Clafer.Behavioral.CapacityBounds.StaticFinalChain`:
 the synthetic root, effectively `final` children of statically final parents,
 and abstract declarations whose concrete subtypes are all statically final.
 When every concrete non-primitive declaration lies in a static chain
 (`allStatic`), `schemaFor` emits the live-membership field non-`var`; in mixed
-models with non-root static chains, `staticLivenessFacts` emits one
-quantifier-free invariant `always ((staticPool & live) = (staticPool & live)')`.
+models with concrete non-root static declarations, `staticLivenessFacts` emits
+one quantifier-free invariant `always ((staticPool & live) = (staticPool & live'))`
+over the flat union of their concrete direct pools (`staticPool`).
 Non-primitive object reference fields whose head pool is statically final and
 effectively `final` or `finalref` (`staticRefField`) are emitted non-`var` in
 `schemaFor`. `compiledObligations` omits heads-stability `letSet` expansions

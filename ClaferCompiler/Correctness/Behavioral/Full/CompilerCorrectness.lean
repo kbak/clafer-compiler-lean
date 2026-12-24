@@ -136,7 +136,8 @@ theorem compiled_sound (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
   have generated := sat
   rw [out.module_eq] at generated
   have modifiers := rep.compiled_modifiers_sound b fuel p primitive capacity shape model states valid
-    r.model.modifiers (out.declarations target sat) (out.livenessFacts target sat)
+    r.model.modifiers (fun x => (rep.ordinary_concrete b.bitwidth (out.identity target sat) x).2)
+    (out.declarations target sat) (out.livenessFacts target sat)
     out.primitive_modifiers out.modifiers out.modifiers_lowered
     (fun f member => (generated.2.2.2.2.1 f (by
       simp only [generatedModule, List.mem_append]; exact Or.inr member)).2)
