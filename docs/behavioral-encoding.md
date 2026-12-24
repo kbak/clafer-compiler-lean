@@ -144,12 +144,35 @@ independent target. Every source branch passes range analysis before lowering;
 exhausted traversal fuel returns an unsupported diagnostic.
 
 The full schema uses disjoint concrete direct-type pools and derives inherited
-views from the validated ancestor table. Mutable object-reference rows preserve
+views from the validated ancestor table. Object-reference rows preserve
 reference heads, including bag occurrences; scalar-reference rows use a separate
-integer field. Containment, effective local/group intervals, inherited reference
+mutable integer field. Containment, effective local/group intervals, inherited reference
 owners, refined containment and set keys are checked against those concrete
 observations. The actual parent and allocated object inventory remain fixed over
 the entire trace.
+
+`Backend.Alloy.Behavioral.Full.StaticFinality` specializes the full schema and
+modifier lowering for statically immutable declarations without altering the
+signature or field layout. `staticChainTable` / `staticChain` computes a
+memoized bounded least fixed point corresponding to upstream
+`Clafer.Behavioral.CapacityBounds.StaticFinalChain`:
+the synthetic root, effectively `final` children of statically final parents,
+and abstract declarations whose concrete subtypes are all statically final.
+When every concrete non-primitive declaration lies in a static chain
+(`allStatic`), `schemaFor` emits the live-membership field non-`var`; in mixed
+models with concrete non-root static declarations, `staticLivenessFacts` emits
+one quantifier-free invariant `always ((staticPool & live) = (staticPool & live'))`
+over the flat union of their concrete direct pools (`staticPool`).
+Non-primitive object reference fields whose head pool is statically final and
+effectively `final` or `finalref` (`staticRefField`) are emitted non-`var` in
+`schemaFor`. `compiledObligations` omits heads-stability `letSet` expansions
+for `staticChain` declarations and reference-stability expansions when a
+declaration has no reference owner or its owner's field is non-`var`.
+`initial`, `finaltarget`, dynamic `final` children under non-static parents,
+integer-target scalar references (which share the mutable scalar field), and
+explicit core erasure (`IR.Behavioral.ModifierLowering.lower`) remain
+unchanged. `Driver.BehavioralSourceTrace.decode` validates trace metadata
+against `schemaFor`.
 
 Primitive integers have the source carrier `Int`, with the full mathematical
 integer extent at every time. A finite target observes bounded integer literals,
@@ -202,8 +225,14 @@ runtime dependency graph.
 
 `Expressions.lowerAt_preserves` proves preservation by induction over the actual
 seven-part recursive pass. `lower_preserves` derives its range certificate from
-successful admission. `modifiers_source` connects the actual generated list to
-the upstream effective modifier contract, including vacuous primitive contexts.
+successful admission. `staticChain_sound` connects the executable fixed point
+to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`;
+`compiled_modifiers_sound`, `compiled_modifiers_complete`,
+`encode_declarations_schemaFor` and `staticLivenessFacts_complete` (using
+upstream `staticFinalChain_always_live`) prove that omitting redundant lowered
+`final`/`finalref` obligations and marking statically immutable fields non-`var`
+preserves both full soundness and bounded completeness. `modifiers_source`
+retains the unoptimized contract for explicit core erasure.
 `command_source` distinguishes classical failure of the whole asserted property
 from strict source negation.
 

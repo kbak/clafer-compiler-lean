@@ -9,10 +9,11 @@ namespace ClaferCompiler.Driver.BehavioralSourceTrace
 open Lean Decode Backend.Alloy
 
 -- [impl->req~compiler-behavioral-integration~1]
-def decode (v : IR.BehavioralStructural.Validated k) (file text : String) :
+def decode (v : IR.BehavioralStructural.Validated k) (file text : String)
+    (modifiers : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k := Vector.replicate k []) :
     Except Diagnostic (Σ o steps, Behavioral.Full.ObservedLasso k o steps) := do
   let n ← parse file text
-  let t ← BehavioralTrace.targetSchema (Behavioral.Full.schema v) n
+  let t ← BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers) n
   Behavioral.Full.decode v t |>.mapError fun _ =>
     BehavioralTrace.badTrace n "malformed scalar trace or changing static identities"
 
