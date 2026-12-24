@@ -19,7 +19,7 @@ def run (args : List String) : IO Unit := do
     let p ← Frontend.Behavioral.parseAndElaborate profile "input.cfr" source
       |>.mapError Driver.Diagnostic.ofSource
     let v := p.elaborated.model.structural
-    let ⟨_, _, l⟩ ← Driver.BehavioralSourceTrace.decode v "trace.json" trace
+    let ⟨_, _, l⟩ ← Driver.BehavioralSourceTrace.decode v "trace.json" trace p.elaborated.model.modifiers
     return Driver.BehavioralSourceTrace.json v.core.structural l profile
   IO.println (match result with
     | .ok j => j
