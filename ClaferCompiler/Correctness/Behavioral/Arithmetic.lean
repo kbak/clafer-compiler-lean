@@ -53,9 +53,10 @@ theorem fold_binary (op : Operator) (ha : Term a) (hb : Term b)
 /-- Target evaluation follows the source scalar operation when its result fits.
 This equation also preserves missing operands and division/remainder by zero. -/
 theorem eval_binary (op : Operator) (ha : Term a) (hb : Term b)
-    (s : Temporal.Schema) (w : Nat) (τ : Temporal.Trace) (e : Temporal.Environment) (t : Nat) :
-    (binary op a b).eval s w τ e t =
-      (op.eval (a.eval s w τ e t) (b.eval s w τ e t)).bind (boundedInt w) := by
+    (s : Temporal.Schema) (w : Nat) (τ : Temporal.Trace) (e : Temporal.Environment) (t : Nat)
+    (lets : Temporal.LetEnv := []) :
+    (binary op a b).eval s w τ e t lets =
+      (op.eval (a.eval s w τ e t lets) (b.eval s w τ e t lets)).bind (boundedInt w) := by
   unfold Temporal.Integer.eval
   rw [fold_binary op ha hb]
   cases op <;> simp only [applyAlgebra, IR.BehavioralArithmetic.Binary.eval,
@@ -72,9 +73,10 @@ theorem eval_binary (op : Operator) (ha : Term a) (hb : Term b)
 cannot alter a defined source extraction satisfying the admitted interval. -/
 theorem represented_scalar (s : Temporal.Schema) (w : Nat) (τ : Temporal.Trace)
     (e : Temporal.Environment) (t : Nat) (r : Temporal.Rel) (lo hi value : Int)
-    (rows : (r.eval s w τ e t).eraseDups = [[Temporal.Atom.integer value]])
+    {lets : Temporal.LetEnv}
+    (rows : (r.eval s w τ e t lets).eraseDups = [[Temporal.Atom.integer value]])
     (lower : lo ≤ value) (upper : value ≤ hi) (fits : fitsInt w value = true) :
-    (Temporal.Integer.scalar lo hi r).eval s w τ e t = some value := by
+    (Temporal.Integer.scalar lo hi r).eval s w τ e t lets = some value := by
   simp [Temporal.Integer.eval, Temporal.Integer.scalar, Temporal.Integer.fold,
     Temporal.IntegerAlgebra.step, Temporal.scalarValue, rows, lower, upper, boundedInt, fits]
 
@@ -103,8 +105,9 @@ theorem checked_fits (r : IntRange) (w : Nat) :
 
 theorem range_binary (op : Operator) (ha : Term a) (hb : Term b)
     (m : Temporal.Module) (ra rb : IntRange)
-    (har : a.range m = some ra) (hbr : b.range m = some rb) :
-    (binary op a b).range m =
+    {letCols : List (List Nat)}
+    (har : a.range m letCols = some ra) (hbr : b.range m letCols = some rb) :
+    (binary op a b).range m letCols =
       if op.nonzero (interval rb) then
         (targetInterval (op.range (interval ra) (interval rb))).checked m.command.bitwidth
       else none := by
@@ -121,13 +124,13 @@ once the two operand values are represented. No truth premise is used. -/
 theorem represented_binary (op : Operator) (ha : Term a) (hb : Term b)
     (s : Temporal.Schema) (w : Nat) (τ : Temporal.Trace) (e : Temporal.Environment) (t : Nat)
     (ra rb : IR.Expr.Interval) (checked : IR.BehavioralArithmetic.Checked op w ra rb)
-    (x y : Int) (hx : ra.Contains x) (hy : rb.Contains y)
-    (hexa : a.eval s w τ e t = some x) (hexb : b.eval s w τ e t = some y) :
+    (x y : Int) (hx : ra.Contains x) (hy : rb.Contains y) {lets : Temporal.LetEnv}
+    (hexa : a.eval s w τ e t lets = some x) (hexb : b.eval s w τ e t lets = some y) :
     ∃ z, (SemanticsBridge.BehavioralArithmetic.binary op).apply x y = some z ∧
-      (binary op a b).eval s w τ e t = some z := by
+      (binary op a b).eval s w τ e t lets = some z := by
   obtain ⟨z, hz, hfit⟩ := SemanticsBridge.BehavioralArithmetic.admitted_range op checked hx hy
   refine ⟨z, hz, ?_⟩
-  rw [eval_binary op ha hb, hexa, hexb,
+  rw [eval_binary op ha hb s w τ e t lets, hexa, hexb,
     SemanticsBridge.BehavioralArithmetic.scalar_agrees]
   change ((SemanticsBridge.BehavioralArithmetic.binary op).apply x y).bind (boundedInt w) = some z
   rw [hz]

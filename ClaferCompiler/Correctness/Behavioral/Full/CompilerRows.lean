@@ -31,7 +31,9 @@ theorem modelRows (rep : TraceRep v source target) (b : Bounds)
         (completeTrace v p source)) rep.labels := by
   exact ⟨rep.primitiveRows p primitive shape (fun x => (rep.ordinary_concrete b.bitwidth identity x).2)
     b.bitwidth positive small (fun t => rep.values_fit b.bitwidth t (fields t)) states valid,
-    Ranges.inputs_of_facts rep b primitive capacity bounds valid, positive, small⟩
+    Ranges.inputs_of_facts rep b primitive capacity bounds valid, positive, small,
+    LetAnalysis.TraceRep.staticSigs rep, LetAnalysis.TraceRep.staticParent rep,
+    LetAnalysis.structuralLaws_of_valid v valid⟩
 
 end TraceRep
 

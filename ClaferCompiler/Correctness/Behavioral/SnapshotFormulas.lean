@@ -175,7 +175,7 @@ theorem snapshotFormula_eval (v : IR.Structural.Layout k) (h : SnapshotFormula i
     exact (and_and_and_comm).trans (and_congr (ia env) (ib env))
   | key ha hb hc hd =>
     have eqH (a b : Rel) (ha : SnapshotRel a) (hb : SnapshotRel b) :
-        (Temporal.formulaAlgebra s w τ).equal (snapshotRel v a) (snapshotRel v b) (env.map .object) t ↔
+        (Temporal.formulaAlgebra s w τ).equal (snapshotRel v a) (snapshotRel v b) (env.map .object) [] t ↔
           (relationSubset (a.eval i env) (b.eval i env) &&
             relationSubset (b.eval i env) (a.eval i env)) = true := by
       change (∀ row, row ∈ (snapshotRel v a).eval s w τ (env.map .object) t ↔

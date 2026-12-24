@@ -33,10 +33,13 @@ operations and their target correspondence. This library does not accept arbitra
 Alloy modules, functions, closures, higher-arity relations or text escapes.
 
 Relations include unary/binary emptiness, signatures, fields, captured singleton
-variables, `univ`, `iden`, `Int`, union/intersection/difference, product, join,
+variables, call-by-name `let` variables (`Rel.letVar`), `univ`, `iden`, `Int`,
+union/intersection/difference, product, join,
 transpose and prime. Integer singleton relations and mixed object-to-integer
-value relations use distinct tagged atoms. Quantifier domains are unary and resolve in the outer
-environment; bodies resolve at the next de Bruijn depth. Integers include
+value relations use distinct tagged atoms. Quantifier and `let` domains are unary
+and resolve in the outer environment; bodies resolve at the next quantifier or
+`let` de Bruijn depth, with `letCols` propagating unary column capacities into
+count ranges. Integers include
 literals, tuple counts, guarded scalar extraction, addition, subtraction,
 multiplication, division and remainder with signed bitwidth and conservative
 interval checks. Division and remainder truncate toward zero; possible-zero
@@ -49,6 +52,7 @@ Unsafe arithmetic reports `unsupportedBounds`; malformed tables, arities and
 bindings report `malformedSyntax`. No command silently falls back to static mode.
 
 `Formula` has classical Boolean connectives, universal/existential quantification,
+unary `let` binding (`Formula.let_`),
 `after`, `always`, `eventually`, strong `until`, `releases`, `before`, `once`,
 `historically`, `since` and `triggered`. `Formula.weakUntil p q` expands to
 `(p until q) or always p`; Alloy has no `weakuntil` keyword. Facts are evaluated
@@ -85,7 +89,10 @@ used atoms; arbitrary unused inventory entries do not satisfy them.
 
 `Formula.Holds` is mathematical evaluation over infinite natural time. It imports
 no source-language truth or encoder. Prime and `after` advance time while keeping
-the lexical environment. `until` requires a right-hand witness and left truth
+the lexical environment; `Formula.let_` binds a call-by-name time-indexed relation
+in `LetEnv` so occurrences inside `after` or other temporal operators re-evaluate
+at the inner instant, whereas quantifier variables freeze a singleton atom in
+`Environment`. `until` requires a right-hand witness and left truth
 strictly before it; `releases` includes the releasing instant. `since` is its
 past-direction strong counterpart; `triggered` is the classical dual of `since`
 and requires its right operand at the current instant. `Formula.Defined` is a
@@ -126,7 +133,9 @@ and `syntaxCorrespondence`. Source labels and spans are sidecar data only.
 The renderer reuses the [static name namespaces and source-map chunks](alloy-text.md#api-identities-and-mappings).
 Every constructor is parenthesized; declarations, facts and the command occupy
 separate LF-terminated lines. Mutable declarations add `var`; priming emits
-`( relation ' )`; temporal tokens follow their Alloy spellings. Weak-until and
+`( relation ' )`; temporal tokens follow their Alloy spellings; `let` bindings emit
+`( let ccN = <rel> | <formula> )`, sharing `Symbol.binder` with quantifiers and
+resolving quantifier versus `let` variables by lexical binder kind. Weak-until and
 birth helpers reconstruct their explicit AST expansions. Commands emit the
 bitwidth, `min .. max steps` and every signature scope. The checked reconstruction
 includes mutability, scopes, timing, command polarity, operand order and captures.
@@ -197,8 +206,8 @@ indexing, the initial position, loop edge and periodic valuations after the pref
 `prime_eval`, `prime_capture`, `static_signature_prime`, `before_initial`, `before_succ`, `birth_initial`, `birth_succ` and
 `weakUntil_meaning` expose the precise operator equations. The formula laws take
 `Formula.Built` evidence that operands have the shape produced by the public
-builders. `Formula.Built.stack`, `fold_unary` and `fold_binary` prove compositional
-stack evaluation for those operands; these are shape assumptions, not assumptions
+builders. `Formula.Built.stack`, `fold_unary`, `fold_binary` and `fold_let` prove
+compositional stack evaluation for those operands; these are shape assumptions, not assumptions
 of formula truth or source correctness. Raw malformed instruction lists are
 rejected by admission. Kernel fixtures include
 both a zero-prefix cycle and a nonzero-prefix lasso, a loop-edge birth and a
@@ -219,12 +228,16 @@ Covers:
 [Kernel fixtures](../tests/AlloyTemporal.lean), the
 [native harness](../tests/AlloyTemporalNative.lean) and
 [actual Analyzer regression](../tests/test_alloy_temporal.py) cover mutable/static
-fields, initial/always facts, prime/next, captured bindings, strong/weak until,
+fields, initial/always facts, prime/next, captured bindings, call-by-name `let`
+bindings (re-evaluation across `after`, non-freezing mutation, interleaved
+`exists_`/`let_`, nested shadowing, cardinality and mutable field images),
+strong/weak until,
 release, past endpoints, birth/history across a loop, nonzero-prefix lassos,
 identity replacement at capacities one/two, mutable `univ`/`iden`, and integers.
 Constructor coverage exercises every relation/integer/formula constructor with
 native checked reconstruction, deterministic bytes, hostile source labels and
-exact map slices. Malformed instruction lists and parser mutations, bad captures, unsafe intermediates,
+exact map slices. Malformed instruction lists and parser mutations, bad captures,
+out-of-scope or non-unary `let` bindings, unsafe intermediates,
 invalid metadata and deep temporal nesting are explicit failures or successful
 round trips as appropriate; rejected valid test inputs are never discarded.
 

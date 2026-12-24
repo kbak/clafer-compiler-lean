@@ -38,7 +38,7 @@ theorem set_unique (h : SetBound b Γ a x) (other : SetBound b Γ a y) : x = y :
     | inter l r => rw [ihl l, ihr r]
   | diff left right ihl ihr =>
     cases other with
-    | diff l _ => exact ihl l
+    | diff l _ => rw [ihl l]
   | step => cases other; rfl
   | thisStep => cases other; rfl
 
@@ -53,9 +53,9 @@ theorem collection_unique {a : Collection k n}
   | extreme body => cases other with | extreme body' => rw [collection_unique body body']
   | union left right => cases other with | union l r => rw [collection_unique left l, collection_unique right r]
   | inter left right => cases other with | inter l r => rw [collection_unique left l, collection_unique right r]
-  | diff left _ => cases other with | diff l _ => exact collection_unique left l
+  | diff left _ => cases other with | diff l _ => rw [collection_unique left l]
   | step => cases other; rfl
-  | ofType body => cases other with | ofType body' => exact collection_unique body body'
+  | ofType body => cases other with | ofType body' => rw [collection_unique body body']
   | ite _ yes no => cases other with | ite _ yes' no' => rw [collection_unique yes yes', collection_unique no no']
 termination_by sizeOf a
 

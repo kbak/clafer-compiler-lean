@@ -138,6 +138,33 @@ class BehavioralSourceCLITests(unittest.TestCase):
                 self.assertIn(b' steps', result.stdout)
                 self.assertLess(len(result.stdout), 2 * 1024**2)
 
+    # [utest->req~compiler-behavioral-partial-lowering~1]
+    def test_let_capture_fast_paths_and_native_let(self):
+        # Non-temporal mutable let and rigid temporal let both lower to native Alloy let.
+        for source, count in [
+            ('A ?\n[let a = A in some a]\n', 2),
+            ('A ?\n[let r = root in X (r = root)]\n', 2),
+            ('A ?\n[let k = 1 + 1 in X (k = 2)]\n', 2),
+        ]:
+            with self.subTest(native_let=source):
+                product = self.product(source=source, b=bounds(count))
+                self.assertIn('( let ', product['alloy'])
+        # Guaranteed-singleton temporal let (both explicit and finalref modifier) uses
+        # single-quantifier capture with no Value.capture blowup even across wide integer ranges.
+        wide = bounds(3, objects=8, width=5, low=-15, high=15, steps=3)
+        for source in [
+            'Car\n  finalref speed -> int\n',
+            'Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n',
+        ]:
+            with self.subTest(singleton_fast_path=source):
+                product = self.product(source=source, b=wide)
+                self.assertIn('( some ', product['alloy'])
+                self.assertLess(len(product['alloy']), 50_000)
+        # Dying non-root optional owner under X resets liveOwner so empty capture stays sound.
+        dying = self.product(source='Car ?\n  speed\n  [X (let s = speed in X (no s))]\n',
+                             b=bounds(3, objects=3, steps=3))
+        self.assertIn(' steps', dying['alloy'])
+
     # [utest->req~compiler-behavioral-integration~1]
     def test_output_resource_exhaustion_is_operational_and_atomic(self):
         sentinel = self.work / 'out.als'

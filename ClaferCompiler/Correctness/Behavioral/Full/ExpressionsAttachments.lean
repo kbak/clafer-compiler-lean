@@ -55,6 +55,9 @@ theorem attached_meaning (rep : TraceRep v source target) (b : Bounds) (fuel : N
     (owners : Rel) (D : Nat → Set (Fin o))
     (ownerRows : ∀ e t, Relations.Unary rep.label (D t) (owners.eval (schema v) b.bitwidth target.unfold e t))
     (rootOwner : owners = head v v.core.structural.root → ∀ t x, x ∈ D t → x = source.objects.identities.root)
+    (headAgree : ∀ (d : Fin k) (t : Nat) (x : Fin o), integerDeclaration v d = false →
+      x ∈ ((SemanticsBridge.Behavioral.trace source.objects).raw (Sets.model v) t).head d →
+      Sum.inl x ∈ (σ.raw (Sets.model v) t).head d)
     (a : Expression.Formula k 0) (result : Formula)
     (success : attached v b fuel owners a = .ok result) :
     result.Holds (schema v) b.bitwidth target.unfold [] 0 ↔
@@ -62,8 +65,21 @@ theorem attached_meaning (rep : TraceRep v source target) (b : Bounds) (fuel : N
         (SemanticsBridge.Behavioral.Expression.formula (Sets.model v) σ completeIntegers a).Satisfies
           σ SemanticsBridge.Behavioral.Expression.observation true (.closed (Sum.inl x)) t := by
   classical
+  have headOwner (d : Fin k) (hord : integerDeclaration v d = false)
+      (heq : owners = head v d) (t : Nat) (x : Fin o) (hx : x ∈ D t) :
+      Sum.inl x ∈ (σ.raw (Sets.model v) t).head d := by
+    have hmem := (ownerRows [] t [.object (rep.label x)]).mpr ⟨x, hx, rfl⟩
+    rw [heq] at hmem
+    obtain ⟨y, hy, hlab⟩ := (rep.head_source b.bitwidth [] t d hord [.object (rep.label x)]).mp hmem
+    have hxy : x = y := rep.label_injective (by simpa using hlab)
+    exact headAgree d t x hord (hxy ▸ hy)
+  have rootOrd : integerDeclaration v v.core.structural.root = false := by
+    have h := (v.checked.1.2.1 v.core.structural.root).mpr rfl
+    simp [integerDeclaration, h]
+  let base := { context b with liveOwner := attachedOwner v owners }
   let ctx := if owners == head v v.core.structural.root then
-    { context b with lexical := { (context b).lexical with this := root v } } else context b
+    { base with lexical := { base.lexical with this := root v }, liveOwner := some v.core.structural.root.val }
+    else base
   change (do
     let _ ← Expression.Ranges.analyze (estimates v b) fuel a #v[]
     let body ← (Backend.Alloy.Behavioral.Full.Expressions.lowerAt v (estimates v b) fuel fuel).formula ctx a
@@ -106,19 +122,30 @@ theorem attached_meaning (rep : TraceRep v source target) (b : Bounds) (fuel : N
         intro x
         apply imp_congr_right
         intro hx
-        have lexical : Expressions.LexicalRows (estimates v b) (schema v) target.unfold rep.labels ctx
-            (.closed (Sum.inl x)) (.object (rep.label x) :: objects.map (fun x => .object (rep.label x))) := by
-          dsimp only [ctx]
+        have lexical : Expressions.LexicalRows v (estimates v b) (schema v) target.unfold σ rep.labels ctx
+            (.closed (Sum.inl x)) (.object (rep.label x) :: objects.map (fun x => .object (rep.label x))) t [] Fin.elim0 := by
+          dsimp only [ctx, base]
           split
           · next eq =>
-            have equal : x = source.objects.identities.root := rootOwner (beq_iff_eq.mp eq) t x hx
+            have howners : owners = head v v.core.structural.root := beq_iff_eq.mp eq
+            have equal : x = source.objects.identities.root := rootOwner howners t x hx
+            have hrootMem := headOwner v.core.structural.root rootOrd howners t x hx
             subst x
-            exact rep.root_attachmentContext b objects length cover
-          · exact Expressions.attachmentContext v b (schema v) target.unfold rep.labels x objects length cover
+            exact rep.root_attachmentContext b σ objects length cover t hrootMem
+          · apply Expressions.attachmentContext v b (schema v) target.unfold σ rep.labels x
+              objects length cover t (attachedOwner v owners)
+            intro d hd
+            unfold attachedOwner at hd
+            obtain ⟨d', hfind, hval⟩ := Option.map_eq_some_iff.mp hd
+            have hcond := List.find?_some hfind
+            simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hcond
+            have hdeq : d' = d := Fin.ext hval
+            subst hdeq
+            exact headOwner d' hcond.1 hcond.2 t x hx
         have bound : Expression.Ranges.FormulaBound (estimates v b) ctx.estimates a := by
-          dsimp only [ctx]
+          dsimp only [ctx, base]
           split <;> exact checked.property
-        exact (pass.formula lexical t a body bound lowered).satisfaction true
+        exact (pass.formula lexical a body bound (LetAnalysis.VarsOk.closed a) lowered).satisfaction true
       rw [rep.coverPool_meaning b.bitwidth b.objects _ propertyBuilt]
       constructor
       · rintro ⟨objects, length, cover, holds⟩
@@ -149,6 +176,9 @@ theorem constraint_meaning (rep : TraceRep v source target) (b : Bounds) (fuel :
     (pass : Expressions.PassObservation v (estimates v b) (schema v) target.unfold σ rep.labels
       (Backend.Alloy.Behavioral.Full.Expressions.lowerAt v (estimates v b) fuel fuel))
     (facts : ∀ t f, f ∈ stateFacts v → f.Holds (schema v) b.bitwidth target.unfold [] t)
+    (headAgree : ∀ (d : Fin k) (t : Nat) (x : Fin o), integerDeclaration v d = false →
+      x ∈ ((SemanticsBridge.Behavioral.trace source.objects).raw (Sets.model v) t).head d →
+      Sum.inl x ∈ (σ.raw (Sets.model v) t).head d)
     (a : Constraint k) (result : Formula) (success : constraint v b fuel a = .ok result) :
     result.Holds (schema v) b.bitwidth target.unfold [] 0 ↔
       ∀ t x, x ∈ ((SemanticsBridge.Behavioral.trace source.objects).raw
@@ -167,7 +197,7 @@ theorem constraint_meaning (rep : TraceRep v source target) (b : Bounds) (fuel :
     exact rep.attached_meaning b fuel capacity pass (head v a.owner) _
       (fun e t => rep.head_source b.bitwidth e t a.owner ordinary)
       (rep.owner_root b.bitwidth (head v a.owner) _
-        (fun e t => rep.head_source b.bitwidth e t a.owner ordinary) facts) a.body result run
+        (fun e t => rep.head_source b.bitwidth e t a.owner ordinary) facts) headAgree a.body result run
 
 end TraceRep
 end ClaferCompiler.Correctness.Behavioral.Full

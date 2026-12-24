@@ -12,7 +12,7 @@ open IR.Behavioral
 variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs k}
   {s : Schema} {τ : Trace} {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)}
   {labels : Fin o ↪ Nat} {c : Context n} {ρ : Clafer.Behavioral.Environment (Completion o) n}
-  {e : Environment} {t : Nat} {fuel : Nat}
+  {e : Environment} {t : Nat} {lets : LetEnv} {active : Fin n → Bool} {fuel : Nat}
 
 theorem collectionEstimate_certificate (success : collectionEstimate b fuel c a = .ok estimate) :
     Expression.Ranges.CollectionBound b c.estimates a estimate := by
@@ -32,7 +32,8 @@ theorem integerEstimate_certificate (success : integerEstimate b fuel c a = .ok 
     have equal : value.val = range := by simpa [run] using success
     exact equal ▸ value.property
 
-theorem collection_inside (hm : ModelRows v b s τ σ labels) (hc : LexicalRows b s τ labels c ρ e)
+theorem collection_inside (hm : ModelRows v b s τ σ labels)
+    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (bound : Expression.Ranges.CollectionBound b c.estimates a estimate)
     (value : SemanticsBridge.Behavioral.Expression.collection (Sets.model v) σ completeIntegers a ρ t = some S) :
     S ⊆ observedDomain b.width := by
@@ -47,11 +48,11 @@ theorem collection_inside (hm : ModelRows v b s τ σ labels) (hc : LexicalRows 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- Filtering integer literals by the domain's established interval preserves
 its alias cover, without imposing liveness or integer typing on ordinary heads. -/
-theorem captureAliases_cover (hc : LexicalRows b s τ labels c ρ e)
+theorem captureAliases_cover (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (inside : S ⊆ observedDomain b.width)
     (bound : Ranges.CollectionBound completeIntegers estimate S) (x : Completion o) (hx : x ∈ S) :
     ∃ entry ∈ c.captureAliases estimate.values,
-      ∀ t, Mixed.Unary (completionAtom labels) {x} (entry.eval s b.width τ e t) := by
+      ∀ u, Mixed.Unary (completionAtom labels) {x} (entry.eval s b.width τ e u lets) := by
   obtain ⟨entry, he, rows⟩ := hc.cover x (inside hx)
   refine ⟨entry, List.mem_filter.mpr ⟨he, ?_⟩, rows⟩
   change (match entry.code with

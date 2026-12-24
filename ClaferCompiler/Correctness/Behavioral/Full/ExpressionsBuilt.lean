@@ -333,25 +333,25 @@ theorem lowerStep_formula (c : Expressions.Context n) (a : IR.Behavioral.Express
         ⟨Encoding.equivalence_built ha.truth hd.truth, .binary .conj ha.defined hd.defined⟩)))
   | ite cond a d => exact bind (ih.formula c cond) (fun _ hc => bind (ih.formula c a)
       (fun _ ha => bind (ih.formula c d) (fun _ hd => pure (Partial.conditional_built hc ha hd))))
-  | next a => exact bind (ih.formula c a) (fun _ h => pure (Partial.next_built parent h))
-  | eventually a => exact bind (ih.formula c a) (fun _ h => pure (Partial.eventually_built parent h))
-  | always a => exact bind (ih.formula c a) (fun _ h => pure (Partial.always_built parent h))
-  | strongUntil a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d)
+  | next a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.next_built parent h))
+  | eventually a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.eventually_built parent h))
+  | always a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.always_built parent h))
+  | strongUntil a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d)
       (fun _ hd => pure ⟨⟨Encoding.until_built parent ha.truth.raw hd.truth.raw,
         Encoding.until_built parent ha.truth.positive hd.truth.positive,
         Encoding.weakUntil_built parent hd.truth.negative (.binary .conj ha.truth.negative hd.truth.negative)⟩,
         Partial.totalAlways_built parent (.binary .conj ha.defined hd.defined)⟩))
-  | weakUntil a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d)
+  | weakUntil a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d)
       (fun _ hd => pure ⟨⟨Encoding.weakUntil_built parent ha.truth.raw hd.truth.raw,
         Encoding.weakUntil_built parent ha.truth.positive hd.truth.positive,
         Encoding.until_built parent hd.truth.negative (.binary .conj ha.truth.negative hd.truth.negative)⟩,
         Partial.totalAlways_built parent (.binary .conj ha.defined hd.defined)⟩))
-  | previous a => exact bind (ih.formula c a) (fun _ h => pure (Partial.previous_built parent h))
-  | weakPrevious a => exact bind (ih.formula c a) (fun _ h => pure (Partial.weakPrevious_built parent h))
-  | once a => exact bind (ih.formula c a) (fun _ h => pure (Partial.once_built parent h))
-  | historically a => exact bind (ih.formula c a) (fun _ h => pure (Partial.historically_built parent h))
-  | since a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d) (fun _ hd => pure (Partial.since_built parent ha hd)))
-  | triggered a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d) (fun _ hd => pure (Partial.triggered_built parent ha hd)))
+  | previous a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.previous_built parent h))
+  | weakPrevious a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.weakPrevious_built parent h))
+  | once a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.once_built parent h))
+  | historically a => exact bind (ih.formula _ a) (fun _ h => pure (Partial.historically_built parent h))
+  | since a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d) (fun _ hd => pure (Partial.since_built parent ha hd)))
+  | triggered a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d) (fun _ hd => pure (Partial.triggered_built parent ha hd)))
   | initially a => exact bind (ih.formula c a) (fun _ h => pure
       ⟨⟨Encoding.initially_built present h.truth.raw, Encoding.initially_built present h.truth.positive,
         Encoding.initially_built present h.truth.negative⟩, Encoding.initially_built present h.defined⟩)
@@ -374,9 +374,15 @@ theorem lowerStep_formula (c : Expressions.Context n) (a : IR.Behavioral.Express
     intro domain hd
     apply partialMapM _ _ hd
     intro relation
-    apply partialMapM _ _ (Value.capture_built _ _ _)
-    intro frozen
-    exact ih.formula _ body
+    split
+    · exact bind (ih.formula _ body) (fun b hb => pure (Partial.letBind_built relation hb))
+    · split
+      · exact bind (ih.formula _ body) (fun b hb => pure (Partial.letBind_built relation hb))
+      · split
+        · exact bind (ih.formula _ body) (fun b hb => pure (Partial.singletonCapture_built relation hb))
+        · apply partialMapM _ _ (Value.capture_built _ _ _)
+          intro frozen
+          exact ih.formula _ body
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem lowerStep : PassBuilt (Expressions.lowerStep v b fuel next) :=

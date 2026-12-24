@@ -14,7 +14,7 @@ namespace FoldStep
 variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs k}
   {s : Schema} {τ : Trace} {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)}
   {labels : Fin o ↪ Nat} {c : Context n} {ρ : Clafer.Behavioral.Environment (Completion o) n}
-  {e : Environment} {t : Nat} {next : Pass k}
+  {e : Environment} {t : Nat} {lets : LetEnv} {active : Fin n → Bool} {next : Pass k}
 
 def heads (next : Pass k) (c : Context n) (estimate : Expression.Ranges.CollectionEstimate)
     (op : IR.BehavioralArithmetic.Fold) (body : Expression.Integer k (n + 1))
@@ -33,18 +33,19 @@ theorem heads_built (ib : SyntaxBuilt.PassBuilt next) :
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem heads_observation (hm : ModelRows v b s τ σ labels)
     (ih : PassObservation v b s τ σ labels next)
-    (hc : LexicalRows b s τ labels c ρ e)
+    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (bound : Expression.Ranges.IntegerBound b
       (Expression.Ranges.push c.estimates (Expression.Ranges.singleton estimate)) body range)
+    (vars : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body)
     (members : ∀ x ∈ xs, x ∈ S) (inside : S ⊆ observedDomain b.width)
     (bounded : Ranges.CollectionBound completeIntegers estimate S)
-    (rows : List.Forall₂ (FoldSelections.HeadRows labels s b.width τ e) entries xs)
+    (rows : List.Forall₂ (FoldSelections.HeadRows labels s b.width τ e lets) entries xs)
     (size : xs.length ≤ estimate.budget)
     (fits : (Expression.Ranges.foldRange op estimate.budget range).fits b.width = true)
     (success : heads next c estimate op body entries = .ok result) :
     IntegerObservation s b.width τ e t
       (IntegerFold.sourceValue op (xs.map fun x =>
-        SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {x}) t)) result := by
+        SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {x}) t)) result lets := by
   cases run : entries.mapM (fun entry => next.integer (c.push entry (Expression.Ranges.singleton estimate)) body) with
   | error err => simp [heads, run, bind, Except.bind] at success
   | ok values =>
@@ -52,9 +53,9 @@ theorem heads_observation (hm : ModelRows v b s τ σ labels)
       simpa [heads, run, bind, Except.bind, pure, Except.pure] using success
     subst result
     have paired := mapM_ok _ _ _ run
-    have observations : List.Forall₂ (IntegerObservation s b.width τ e t)
-        (xs.map fun x => SemanticsBridge.Behavioral.Expression.integer
-          (Sets.model v) σ completeIntegers body (ρ.push {x}) t) values := by
+    have observations : List.Forall₂ (fun s v => IntegerObservation s.1 b.width τ e t s.2 v lets)
+        (xs.map fun x => (s, SemanticsBridge.Behavioral.Expression.integer
+          (Sets.model v) σ completeIntegers body (ρ.push {x}) t)) values := by
       clear success run size
       induction rows generalizing values with
       | nil => cases paired; exact .nil
@@ -64,9 +65,16 @@ theorem heads_observation (hm : ModelRows v b s τ σ labels)
           have capture := hc.push entry _ {x} row.1 row.2
             (by intro y hy; exact (Set.mem_singleton_iff.mp hy).symm ▸ inside (members x (by simp)))
             (bounded.singleton_member (members x (by simp)))
-          exact .cons (ih.integer capture t body _ _ bound compiled)
+          have hvars : LetAnalysis.VarsOkInteger (Fin.cases true active)
+              (fun i => (c.push entry (Expression.Ranges.singleton estimate)).varRigid[i]) body := by
+            simpa only [Context.push, LexicalRows.pushBool_fun] using vars
+          exact .cons (ih.integer capture body _ _ bound hvars compiled)
             (rec (fun y hy => members y (by simp [hy])) _ tail)
-    apply IntegerFold.observation op observations range estimate.budget (by simpa using size) ?_ fits
+    have observations' : List.Forall₂ (fun src val => IntegerObservation s b.width τ e t src val lets)
+        (xs.map fun x => SemanticsBridge.Behavioral.Expression.integer
+          (Sets.model v) σ completeIntegers body (ρ.push {x}) t) values := by
+      simpa [List.forall₂_map_left_iff] using observations
+    apply IntegerFold.observation op observations' range estimate.budget (by simpa using size) ?_ fits
     intro source member z value
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp member
     exact Ranges.integer_bound hm.ranges
@@ -75,11 +83,11 @@ theorem heads_observation (hm : ModelRows v b s τ σ labels)
 theorem sameSource_map (a : Value α) (f : α → Result (Value Integer))
     (ha : Full.Value.Built a)
     (bodies : ∀ x result, f x = .ok result → Full.Value.Built result)
-    (observations : ∀ x result, Full.Value.Meaning s w τ e t a x →
-      f x = .ok result → IntegerObservation s w τ e t source result)
-    (inhabited : ∃ x, Full.Value.Meaning s w τ e t a x)
+    (observations : ∀ x result, Full.Value.Meaning s w τ e t a x lets →
+      f x = .ok result → IntegerObservation s w τ e t source result lets)
+    (inhabited : ∃ x, Full.Value.Meaning s w τ e t a x lets)
     (success : valueMapM a f = .ok result) :
-    IntegerObservation s w τ e t source result := by
+    IntegerObservation s w τ e t source result lets := by
   refine ⟨SyntaxBuilt.valueMapM a f ha bodies _ success, ?_, ?_⟩
   · intro term ht
     obtain ⟨x, value, hx, compiled, meaning⟩ := (valueMapM_meaning a f ha bodies success).mp ht
@@ -117,10 +125,11 @@ theorem relations_built (ib : SyntaxBuilt.PassBuilt next) :
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem relations_observation (hm : ModelRows v b s τ σ labels)
     (ih : PassObservation v b s τ σ labels next) (ib : SyntaxBuilt.PassBuilt next)
-    (hc : LexicalRows b s τ labels c ρ e)
+    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (bound : Expression.Ranges.IntegerBound b
       (Expression.Ranges.push c.estimates (Expression.Ranges.singleton (Expression.Ranges.family estimates))) body range)
-    (rows : List.Forall₂ (FoldSelections.DomainRows labels s b.width τ e t) (rs.zip estimates) sets)
+    (vars : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body)
+    (rows : List.Forall₂ (FoldSelections.DomainRows labels s b.width τ e t lets) (rs.zip estimates) sets)
     (inside : Ranges.unionSets sets ⊆ observedDomain b.width)
     (bounded : List.Forall₂ (Ranges.CollectionBound completeIntegers) estimates sets)
     (fits : (Expression.Ranges.foldRange op (Expression.Ranges.family estimates).budget range).fits b.width = true)
@@ -128,25 +137,25 @@ theorem relations_observation (hm : ModelRows v b s τ σ labels)
     IntegerObservation s b.width τ e t
       ((SemanticsBridge.BehavioralArithmetic.fold op).eval
         (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
-        (fun ix => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {ix.2}) t)) result := by
+        (fun ix => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {ix.2}) t)) result lets := by
   apply sameSource_map _ _ (FoldSelections.choices_built _ _ (Full.Value.pure_built _))
     (fun _ => heads_built ib) ?_ (FoldSelections.choices_complete hc rows) success
   intro entries result selected compiled
   obtain ⟨lists, represented, singles⟩ := FoldSelections.choices_sources hc rows selected
   rw [Occurrences.fold_occurrences_sourceValue represented op
     (fun x => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {x}) t)]
-  exact heads_observation hm ih hc bound (enumeration_members represented) inside
+  exact heads_observation hm ih hc bound vars (enumeration_members represented) inside
     (Ranges.family_bound bounded) singles (Occurrences.flatten_length_bound represented bounded) fits compiled
 
 theorem collections_map
     (a : Value (List Rel)) (f : List Rel → Result (Value Integer))
-    (ha : CollectionsObservation s w τ e t atom source a)
+    (ha : CollectionsObservation s w τ e t atom source a lets)
     (bodies : ∀ rs result, f rs = .ok result → Full.Value.Built result)
     (observe : ∀ rs sets result, source = some sets →
-      List.Forall₂ (fun r S => r.Term ∧ Mixed.Unary atom S (r.eval s w τ e t)) rs sets →
-      f rs = .ok result → IntegerObservation s w τ e t (g sets) result)
+      List.Forall₂ (fun r S => r.Term ∧ Mixed.Unary atom S (r.eval s w τ e t lets)) rs sets →
+      f rs = .ok result → IntegerObservation s w τ e t (g sets) result lets)
     (success : valueMapM a f = .ok result) :
-    IntegerObservation s w τ e t (source.bind g) result := by
+    IntegerObservation s w τ e t (source.bind g) result lets := by
   refine ⟨SyntaxBuilt.valueMapM a f ha.built bodies _ success, ?_, ?_⟩
   · intro term ht
     obtain ⟨rs, value, hr, compiled, meaning⟩ := (valueMapM_meaning a f ha.built bodies success).mp ht
@@ -170,18 +179,26 @@ end FoldStep
 variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs k}
   {s : Schema} {τ : Trace} {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)}
   {labels : Fin o ↪ Nat} {c : Context n} {ρ : Clafer.Behavioral.Environment (Completion o) n}
-  {e : Environment} {t : Nat} {next : Pass k} {fuel : Nat}
+  {e : Environment} {t : Nat} {lets : LetEnv} {active : Fin n → Bool} {next : Pass k} {fuel : Nat}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- The actual aggregate branch preserves indexed source occurrences, all
 original body domains, and the checked range of every integer prefix. -/
 theorem foldStep (hm : ModelRows v b s τ σ labels)
     (ih : PassObservation v b s τ σ labels next) (ib : SyntaxBuilt.PassBuilt next)
-    (hc : LexicalRows b s τ labels c ρ e)
+    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (bound : Expression.Ranges.IntegerBound b c.estimates (.fold op ds body) range)
+    (vars : LetAnalysis.VarsOkInteger active (fun i => c.varRigid[i]) (.fold op ds body))
     (success : (lowerStep v b fuel next).integer c (.fold op ds body) = .ok result) :
     IntegerObservation s b.width τ e t
-      (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers (.fold op ds body) ρ t) result := by
+      (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers (.fold op ds body) ρ t) result lets := by
+  have varsDs : LetAnalysis.VarsOkCollections active (fun i => c.varRigid[i]) ds :=
+    vars.step fun _ _ h => by
+      simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1
+  have varsBody : LetAnalysis.VarsOkInteger (Fin.cases true active)
+      (Fin.cases true (fun i => c.varRigid[i])) body :=
+    vars.push_rigid fun _ _ h => by
+      simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2
   cases bound with
   | fold domains bodyBound fits =>
     rename_i estimates bodyRange
@@ -203,12 +220,12 @@ theorem foldStep (hm : ModelRows v b s τ σ labels)
         change IntegerObservation s b.width τ e t
           ((SemanticsBridge.Behavioral.Expression.collections (Sets.model v) σ completeIntegers ds ρ t).bind fun sets =>
             (SemanticsBridge.BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
-              (fun ix => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {ix.2}) t)) result
-        apply FoldStep.collections_map _ _ (ih.collections hc t ds domainsValue _ certificate.property compiled)
+              (fun ix => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {ix.2}) t)) result lets
+        apply FoldStep.collections_map _ _ (ih.collections hc ds domainsValue _ certificate.property varsDs compiled)
           (fun _ => FoldStep.relations_built ib) ?_ run
         intro relations sets value source rows branch
         have domainRows := FoldSelections.domains hm hc certificate.property source rows
-        exact FoldStep.relations_observation hm ih ib hc bodyBound domainRows
+        exact FoldStep.relations_observation hm ih ib hc bodyBound varsBody domainRows
           (FoldSelections.domains_inside domainRows)
           (Ranges.collections_bound hm.ranges hc.ranges certificate.property source) fits branch
 

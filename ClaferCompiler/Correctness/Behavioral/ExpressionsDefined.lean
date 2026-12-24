@@ -26,11 +26,14 @@ def NoArithmetic (p : Formula) : Prop :=
     NoArithmetic (.all r p) ↔ NoArithmetic p := by simp [NoArithmetic, Formula.all]
 @[simp] theorem noArithmetic_exists (r : Rel) (p : Formula) :
     NoArithmetic (.exists_ r p) ↔ NoArithmetic p := by simp [NoArithmetic, Formula.exists_]
+@[simp] theorem noArithmetic_let (r : Rel) (p : Formula) :
+    NoArithmetic (.let_ r p) ↔ NoArithmetic p := by simp [NoArithmetic, Formula.let_]
 
 -- [proof->req~compiler-behavioral-correctness~1]
 theorem noArithmetic_defined (hb : Formula.Built p) (hr : NoArithmetic p)
-    (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat) : p.Defined s w τ e t := by
-  induction hb generalizing e t with
+    (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat) (lets : LetEnv := []) :
+    p.Defined s w τ e t lets := by
+  induction hb generalizing e lets t with
   | truth => trivial
   | falsity => trivial
   | equal => trivial
@@ -38,32 +41,40 @@ theorem noArithmetic_defined (hb : Formula.Built p) (hr : NoArithmetic p)
   | mult => trivial
   | compare op a b => exact (hr op a b (by simp [Formula.compare])).elim
   | @unary op p hp ih =>
-    have ih' : ∀ e t, p.fold (definedAlgebra s w τ) (fun _ _ => False) e t :=
-      ih ((noArithmetic_unary _ _).mp hr)
+    have ih' : ∀ e lets t, p.fold (definedAlgebra s w τ) (fun _ _ _ => False) e lets t :=
+      fun e lets t => ih ((noArithmetic_unary _ _).mp hr) e t lets
     unfold Formula.Defined
     rw [Formula.fold_unary _ _ _ _ hp]
     cases op <;> dsimp only [definedAlgebra]
-    all_goals first | exact ih' _ _ | exact fun _ _ => ih' _ _
+    all_goals first | exact ih' _ _ _ | exact fun _ _ => ih' _ _ _
   | @binary op p q hp hq ihp ihq =>
     have hrs := (noArithmetic_binary _ _ _).mp hr
-    have ihp' : ∀ e t, p.fold (definedAlgebra s w τ) (fun _ _ => False) e t := ihp hrs.1
-    have ihq' : ∀ e t, q.fold (definedAlgebra s w τ) (fun _ _ => False) e t := ihq hrs.2
+    have ihp' : ∀ e lets t, p.fold (definedAlgebra s w τ) (fun _ _ _ => False) e lets t :=
+      fun e lets t => ihp hrs.1 e t lets
+    have ihq' : ∀ e lets t, q.fold (definedAlgebra s w τ) (fun _ _ _ => False) e lets t :=
+      fun e lets t => ihq hrs.2 e t lets
     unfold Formula.Defined
     rw [Formula.fold_binary _ _ _ _ _ hp hq]
     cases op <;> dsimp only [definedAlgebra]
-    all_goals first | exact ⟨ihp' _ _, ihq' _ _⟩ | exact fun _ _ => ⟨ihp' _ _, ihq' _ _⟩
+    all_goals first | exact ⟨ihp' _ _ _, ihq' _ _ _⟩ | exact fun _ _ => ⟨ihp' _ _ _, ihq' _ _ _⟩
   | @all r p hp ih =>
-    have ih' : ∀ e t, p.fold (definedAlgebra s w τ) (fun _ _ => False) e t :=
-      ih ((noArithmetic_all _ _).mp hr)
+    have ih' : ∀ e lets t, p.fold (definedAlgebra s w τ) (fun _ _ _ => False) e lets t :=
+      fun e lets t => ih ((noArithmetic_all _ _).mp hr) e t lets
     unfold Formula.Defined
     rw [Formula.fold_all _ _ _ hp]
-    exact fun _ _ => ih' _ _
+    exact fun _ _ => ih' _ _ _
   | @exists_ r p hp ih =>
-    have ih' : ∀ e t, p.fold (definedAlgebra s w τ) (fun _ _ => False) e t :=
-      ih ((noArithmetic_exists _ _).mp hr)
+    have ih' : ∀ e lets t, p.fold (definedAlgebra s w τ) (fun _ _ _ => False) e lets t :=
+      fun e lets t => ih ((noArithmetic_exists _ _).mp hr) e t lets
     unfold Formula.Defined
     rw [Formula.fold_exists _ _ _ hp]
-    exact fun _ _ => ih' _ _
+    exact fun _ _ => ih' _ _ _
+  | @let_ r p hp ih =>
+    have ih' : ∀ e lets t, p.fold (definedAlgebra s w τ) (fun _ _ _ => False) e lets t :=
+      fun e lets t => ih ((noArithmetic_let _ _).mp hr) e t lets
+    unfold Formula.Defined
+    rw [Formula.fold_let _ _ _ _ hp]
+    exact ih' _ _ _
 
 def Relational (a : Translation) : Prop := NoArithmetic a.raw ∧ NoArithmetic a.positive ∧ NoArithmetic a.negative
 

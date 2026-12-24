@@ -13,6 +13,9 @@ inductive Atom where
 
 abbrev Relation := List (List Atom)
 abbrev Environment := List Atom
+/-- Alloy 6 `let` binds relational expressions by name (evaluated at each use
+time rather than frozen at the binding state). -/
+abbrev LetEnv := List (Nat → Relation)
 
 /-- Object tables reuse the static relational representation. Integer atoms are
 separate and cannot alias object IDs. There are no String literals or seq terms. -/
@@ -30,32 +33,34 @@ def State.universe (s : Schema) (width : Nat) (i : State) : List Atom :=
   ((s.declarations.signatures.zipIdx.filter fun (sig, _) => sig.parent.isNone).flatMap
     fun (_, id) => (i.signatures[id]?.getD []).map Atom.object).eraseDups ++ integerAtoms width
 
-abbrev RelMeaning := Environment → Nat → Relation
-abbrev FormulaMeaning := Environment → Nat → Prop
+abbrev RelMeaning := Environment → LetEnv → Nat → Relation
+abbrev FormulaMeaning := Environment → LetEnv → Nat → Prop
 
 /-- Priming changes time, never the captured lexical environment. -/
 def relationAlgebra (s : Schema) (width : Nat) (τ : Trace) : RelAlgebra RelMeaning where
-  empty := fun _ _ _ => []
-  sig := fun n _ t => (τ.state t |>.signatures[n]?.getD []).map fun x => [.object x]
-  field := fun n _ t => (τ.state t |>.fields[n]?.getD []).map (List.map Atom.object)
-  var := fun n env _ => (env[n]?).toList.map fun x => [x]
-  univ := fun _ t => ((τ.state t).universe s width).map fun x => [x]
-  iden := fun _ t => ((τ.state t).universe s width).map fun x => [x, x]
-  ints := fun _ _ => (integerAtoms width).map fun x => [x]
-  integer := fun n _ _ => if fitsInt width n then [[.integer n]] else []
-  values := fun owner _ t => (τ.state t |>.values[owner]?.getD []).map
+  empty := fun _ _ _ _ => []
+  sig := fun n _ _ t => (τ.state t |>.signatures[n]?.getD []).map fun x => [.object x]
+  field := fun n _ _ t => (τ.state t |>.fields[n]?.getD []).map (List.map Atom.object)
+  var := fun n env _ _ => (env[n]?).toList.map fun x => [x]
+  letVar := fun n _ lets t => (lets[n]?.map fun f => f t).getD []
+  univ := fun _ _ t => ((τ.state t).universe s width).map fun x => [x]
+  iden := fun _ _ t => ((τ.state t).universe s width).map fun x => [x, x]
+  ints := fun _ _ _ => (integerAtoms width).map fun x => [x]
+  integer := fun n _ _ _ => if fitsInt width n then [[.integer n]] else []
+  values := fun owner _ _ t => (τ.state t |>.values[owner]?.getD []).map
     fun (x, n) => [.object x, .integer n]
-  union := fun a b env t => (a env t ++ b env t).eraseDups
-  inter := fun a b env t => (a env t).filter (b env t).contains
-  diff := fun a b env t => (a env t).filter fun x => !(b env t).contains x
-  product := fun a b env t => ((a env t).flatMap fun x => (b env t).map (x ++ ·)).eraseDups
-  join := fun a b env t => ((a env t).flatMap fun x =>
-    ((b env t).filter fun y => x.getLast? == y.head?).map fun y => x.dropLast ++ y.drop 1).eraseDups
-  transpose := fun a env t => ((a env t).map List.reverse).eraseDups
-  prime := fun a env t => a env (t + 1)
+  union := fun a b env lets t => (a env lets t ++ b env lets t).eraseDups
+  inter := fun a b env lets t => (a env lets t).filter (b env lets t).contains
+  diff := fun a b env lets t => (a env lets t).filter fun x => !(b env lets t).contains x
+  product := fun a b env lets t => ((a env lets t).flatMap fun x => (b env lets t).map (x ++ ·)).eraseDups
+  join := fun a b env lets t => ((a env lets t).flatMap fun x =>
+    ((b env lets t).filter fun y => x.getLast? == y.head?).map fun y => x.dropLast ++ y.drop 1).eraseDups
+  transpose := fun a env lets t => ((a env lets t).map List.reverse).eraseDups
+  prime := fun a env lets t => a env lets (t + 1)
 
-def Rel.eval (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (r : Rel) : Relation :=
-  r.fold (relationAlgebra s width τ) (fun _ _ => []) env t
+def Rel.eval (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (r : Rel)
+    (lets : LetEnv := []) : Relation :=
+  r.fold (relationAlgebra s width τ) (fun _ _ _ => []) env lets t
 
 /-- Total guarded extraction. Source partiality is encoded by a separate formula;
 an invalid collection selects a bounded fallback, including under negation. -/
@@ -64,11 +69,12 @@ def scalarValue (lo hi : Int) (rows : Relation) : Int :=
   | [[.integer n]] => if lo ≤ n && n ≤ hi then n else lo
   | _ => lo
 
-def Integer.eval (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (n : Integer) : Option Int :=
+def Integer.eval (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (n : Integer)
+    (lets : LetEnv := []) : Option Int :=
   n.fold {
     literal := boundedInt width
-    scalar := fun lo hi r => boundedInt width (scalarValue lo hi (r.eval s width τ env t))
-    count := fun r => boundedInt width (Int.ofNat (r.eval s width τ env t).eraseDups.length)
+    scalar := fun lo hi r => boundedInt width (scalarValue lo hi (r.eval s width τ env t lets))
+    count := fun r => boundedInt width (Int.ofNat (r.eval s width τ env t lets).eraseDups.length)
     add := fun a b => do boundedInt width ((← a) + (← b))
     subtract := fun a b => do boundedInt width ((← a) - (← b))
     multiply := fun a b => do boundedInt width ((← a) * (← b))
@@ -82,60 +88,64 @@ def Integer.eval (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t 
 /-- Ordinary classical temporal truth over natural time. The fold carries
 closures, so neither captured environments nor time are reset by evaluation. -/
 def formulaAlgebra (s : Schema) (width : Nat) (τ : Trace) : FormulaAlgebra FormulaMeaning where
-  truth := fun _ _ => True
-  falsity := fun _ _ => False
-  equal := fun a b env t => ∀ row, row ∈ a.eval s width τ env t ↔ row ∈ b.eval s width τ env t
-  subset := fun a b env t => ∀ row, row ∈ a.eval s width τ env t → row ∈ b.eval s width τ env t
-  mult := fun m r env t => m.holds (r.eval s width τ env t).eraseDups.length = true
-  compare := fun op a b env t => ∃ x y, a.eval s width τ env t = some x ∧
-    b.eval s width τ env t = some y ∧ op.holds x y = true
-  unary := fun op p env t => match op with
-    | .neg => ¬ p env t
-    | .after => p env (t + 1)
-    | .always => ∀ j, t ≤ j → p env j
-    | .eventually => ∃ j, t ≤ j ∧ p env j
-    | .before => ∃ j, t = j + 1 ∧ p env j
-    | .once => ∃ j, j ≤ t ∧ p env j
-    | .historically => ∀ j, j ≤ t → p env j
-  binary := fun op p q env t => match op with
-    | .conj => p env t ∧ q env t
-    | .disj => p env t ∨ q env t
-    | .implies => p env t → q env t
-    | .until => ∃ j, t ≤ j ∧ q env j ∧ ∀ k, t ≤ k → k < j → p env k
-    | .releases => ∀ j, t ≤ j → (∀ k, t ≤ k → k < j → ¬ p env k) → q env j
-    | .since => ∃ j, j ≤ t ∧ q env j ∧ ∀ k, j < k → k ≤ t → p env k
-    | .triggered => ∀ j, j ≤ t → (∀ k, j < k → k ≤ t → ¬ p env k) → q env j
-  all := fun r p env t => ∀ x, [x] ∈ r.eval s width τ env t → p (x :: env) t
-  exists_ := fun r p env t => ∃ x, [x] ∈ r.eval s width τ env t ∧ p (x :: env) t
+  truth := fun _ _ _ => True
+  falsity := fun _ _ _ => False
+  equal := fun a b env lets t => ∀ row, row ∈ a.eval s width τ env t lets ↔ row ∈ b.eval s width τ env t lets
+  subset := fun a b env lets t => ∀ row, row ∈ a.eval s width τ env t lets → row ∈ b.eval s width τ env t lets
+  mult := fun m r env lets t => m.holds (r.eval s width τ env t lets).eraseDups.length = true
+  compare := fun op a b env lets t => ∃ x y, a.eval s width τ env t lets = some x ∧
+    b.eval s width τ env t lets = some y ∧ op.holds x y = true
+  unary := fun op p env lets t => match op with
+    | .neg => ¬ p env lets t
+    | .after => p env lets (t + 1)
+    | .always => ∀ j, t ≤ j → p env lets j
+    | .eventually => ∃ j, t ≤ j ∧ p env lets j
+    | .before => ∃ j, t = j + 1 ∧ p env lets j
+    | .once => ∃ j, j ≤ t ∧ p env lets j
+    | .historically => ∀ j, j ≤ t → p env lets j
+  binary := fun op p q env lets t => match op with
+    | .conj => p env lets t ∧ q env lets t
+    | .disj => p env lets t ∨ q env lets t
+    | .implies => p env lets t → q env lets t
+    | .until => ∃ j, t ≤ j ∧ q env lets j ∧ ∀ k, t ≤ k → k < j → p env lets k
+    | .releases => ∀ j, t ≤ j → (∀ k, t ≤ k → k < j → ¬ p env lets k) → q env lets j
+    | .since => ∃ j, j ≤ t ∧ q env lets j ∧ ∀ k, j < k → k ≤ t → p env lets k
+    | .triggered => ∀ j, j ≤ t → (∀ k, j < k → k ≤ t → ¬ p env lets k) → q env lets j
+  all := fun r p env lets t => ∀ x, [x] ∈ r.eval s width τ env t lets → p (x :: env) lets t
+  exists_ := fun r p env lets t => ∃ x, [x] ∈ r.eval s width τ env t lets ∧ p (x :: env) lets t
+  let_ := fun r p env lets t => p env ((fun u => r.eval s width τ env u lets) :: lets) t
 
-def Formula.Holds (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (p : Formula) : Prop :=
-  p.fold (formulaAlgebra s width τ) (fun _ _ => False) env t
+def Formula.Holds (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (p : Formula)
+    (lets : LetEnv := []) : Prop :=
+  p.fold (formulaAlgebra s width τ) (fun _ _ _ => False) env lets t
 
 /-- Strict observation definedness is separate from truth: negating an overflowing
 atom cannot make a model satisfy the command. Every arithmetic branch is checked. -/
 def definedAlgebra (s : Schema) (width : Nat) (τ : Trace) : FormulaAlgebra FormulaMeaning where
-  truth := fun _ _ => True
-  falsity := fun _ _ => True
-  equal := fun _ _ _ _ => True
-  subset := fun _ _ _ _ => True
-  mult := fun _ _ _ _ => True
-  compare := fun _ a b env t => (a.eval s width τ env t).isSome = true ∧
-    (b.eval s width τ env t).isSome = true
-  unary := fun op p env t => match op with
-    | .neg => p env t
-    | .after => p env (t + 1)
-    | .before => ∀ j, t = j + 1 → p env j
-    | .once | .historically => ∀ j, j ≤ t → p env j
-    | .always | .eventually => ∀ j, t ≤ j → p env j
-  binary := fun op p q env t => match op with
-    | .conj | .disj | .implies => p env t ∧ q env t
-    | .until | .releases => ∀ j, t ≤ j → p env j ∧ q env j
-    | .since | .triggered => ∀ j, j ≤ t → p env j ∧ q env j
-  all := fun r p env t => ∀ x, [x] ∈ r.eval s width τ env t → p (x :: env) t
-  exists_ := fun r p env t => ∀ x, [x] ∈ r.eval s width τ env t → p (x :: env) t
+  truth := fun _ _ _ => True
+  falsity := fun _ _ _ => True
+  equal := fun _ _ _ _ _ => True
+  subset := fun _ _ _ _ _ => True
+  mult := fun _ _ _ _ _ => True
+  compare := fun _ a b env lets t => (a.eval s width τ env t lets).isSome = true ∧
+    (b.eval s width τ env t lets).isSome = true
+  unary := fun op p env lets t => match op with
+    | .neg => p env lets t
+    | .after => p env lets (t + 1)
+    | .before => ∀ j, t = j + 1 → p env lets j
+    | .once | .historically => ∀ j, j ≤ t → p env lets j
+    | .always | .eventually => ∀ j, t ≤ j → p env lets j
+  binary := fun op p q env lets t => match op with
+    | .conj | .disj | .implies => p env lets t ∧ q env lets t
+    | .until | .releases => ∀ j, t ≤ j → p env lets j ∧ q env lets j
+    | .since | .triggered => ∀ j, j ≤ t → p env lets j ∧ q env lets j
+  all := fun r p env lets t => ∀ x, [x] ∈ r.eval s width τ env t lets → p (x :: env) lets t
+  exists_ := fun r p env lets t => ∀ x, [x] ∈ r.eval s width τ env t lets → p (x :: env) lets t
+  let_ := fun r p env lets t => p env ((fun u => r.eval s width τ env u lets) :: lets) t
 
-def Formula.Defined (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (p : Formula) : Prop :=
-  p.fold (definedAlgebra s width τ) (fun _ _ => False) env t
+def Formula.Defined (s : Schema) (width : Nat) (τ : Trace) (env : Environment) (t : Nat) (p : Formula)
+    (lets : LetEnv := []) : Prop :=
+  p.fold (definedAlgebra s width τ) (fun _ _ _ => False) env lets t
 
 /-- Inventory is shared; declarations hold in every state. Type disjointness is
 trace-wide, so an object cannot migrate between sibling types on reappearance. -/
@@ -238,8 +248,9 @@ theorem Lasso.index_periodic (l : Lasso) (t : Nat) (h : l.frames.length ≤ t) :
     (t - l.frames.length) + (l.frames.length - l.loop) by omega]
   simp
 
-theorem prime_eval (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat) (r : Rel) :
-    (Rel.prime r).eval s w τ e t = r.eval s w τ e (t + 1) := by
+theorem prime_eval (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat) (r : Rel)
+    (lets : LetEnv := []) :
+    (Rel.prime r).eval s w τ e t lets = r.eval s w τ e (t + 1) lets := by
   simp only [Rel.eval, Rel.fold, Rel.prime, List.foldl_append, List.foldl_cons, List.foldl_nil]
   cases h : r.code.foldl (relationAlgebra s w τ).step (some []) with
   | none => rfl
@@ -248,13 +259,14 @@ theorem prime_eval (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Na
     | nil => rfl
     | cons x xs => cases xs <;> rfl
 
-theorem prime_capture (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t i : Nat) :
-    (Rel.prime (.var i)).eval s w τ e t = (Rel.var i).eval s w τ e t := rfl
+theorem prime_capture (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t i : Nat)
+    (lets : LetEnv := []) :
+    (Rel.prime (.var i)).eval s w τ e t lets = (Rel.var i).eval s w τ e t lets := rfl
 
 /-- Immutability is extensional; tuple/list ordering has no semantic significance. -/
 theorem static_signature_prime (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t i : Nat)
-    (hd : τ.Declarations s) (hs : s.mutableSignatures[i]? = some false) :
-    (Formula.equal (.sig i) (.prime (.sig i))).Holds s w τ e t := by
+    (hd : τ.Declarations s) (hs : s.mutableSignatures[i]? = some false) (lets : LetEnv := []) :
+    (Formula.equal (.sig i) (.prime (.sig i))).Holds s w τ e t lets := by
   intro row
   have same := hd.2.2.1 i hs
   change row ∈ (((τ.state t).signatures[i]?.getD []).map fun x => [Atom.object x]) ↔
@@ -269,43 +281,58 @@ theorem static_signature_prime (s : Schema) (w : Nat) (τ : Trace) (e : Environm
 
 -- [proof->req~compiler-alloy-temporal-target~1]
 theorem before_initial (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p : Formula) (hp : p.Built) :
-    ¬ (Formula.unary .before p).Holds s w τ e 0 := by
+    (p : Formula) (hp : p.Built) (lets : LetEnv := []) :
+    ¬ (Formula.unary .before p).Holds s w τ e 0 lets := by
   unfold Formula.Holds
   rw [Formula.fold_unary _ _ _ _ hp]
   simp [formulaAlgebra]
 
 theorem before_succ (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p : Formula) (hp : p.Built) (t : Nat) :
-    (Formula.unary .before p).Holds s w τ e (t + 1) ↔ p.Holds s w τ e t := by
+    (p : Formula) (hp : p.Built) (t : Nat) (lets : LetEnv := []) :
+    (Formula.unary .before p).Holds s w τ e (t + 1) lets ↔ p.Holds s w τ e t lets := by
   unfold Formula.Holds
   rw [Formula.fold_unary _ _ _ _ hp]
   simp [formulaAlgebra]
 
 theorem birth_initial (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p : Formula) (hp : p.Built) :
-    p.birth.Holds s w τ e 0 ↔ p.Holds s w τ e 0 := by
+    (p : Formula) (hp : p.Built) (lets : LetEnv := []) :
+    p.birth.Holds s w τ e 0 lets ↔ p.Holds s w τ e 0 lets := by
   unfold Formula.birth Formula.Holds
   rw [Formula.fold_binary _ _ _ _ _ hp (.unary .neg (.unary .before hp)),
     Formula.fold_unary _ _ _ _ (.unary .before hp), Formula.fold_unary _ _ _ _ hp]
   simp [formulaAlgebra]
 
 theorem birth_succ (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p : Formula) (hp : p.Built) (t : Nat) :
-    p.birth.Holds s w τ e (t + 1) ↔
-      p.Holds s w τ e (t + 1) ∧ ¬ p.Holds s w τ e t := by
+    (p : Formula) (hp : p.Built) (t : Nat) (lets : LetEnv := []) :
+    p.birth.Holds s w τ e (t + 1) lets ↔
+      p.Holds s w τ e (t + 1) lets ∧ ¬ p.Holds s w τ e t lets := by
   unfold Formula.birth Formula.Holds
   rw [Formula.fold_binary _ _ _ _ _ hp (.unary .neg (.unary .before hp)),
     Formula.fold_unary _ _ _ _ (.unary .before hp), Formula.fold_unary _ _ _ _ hp]
   simp [formulaAlgebra]
 
 theorem weakUntil_meaning (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p q : Formula) (hp : p.Built) (hq : q.Built) (t : Nat) :
-    (p.weakUntil q).Holds s w τ e t ↔
-      (Formula.binary .until p q).Holds s w τ e t ∨
-      (Formula.unary .always p).Holds s w τ e t := by
+    (p q : Formula) (hp : p.Built) (hq : q.Built) (t : Nat) (lets : LetEnv := []) :
+    (p.weakUntil q).Holds s w τ e t lets ↔
+      (Formula.binary .until p q).Holds s w τ e t lets ∨
+      (Formula.unary .always p).Holds s w τ e t lets := by
   simp only [Formula.weakUntil, Formula.Holds,
     Formula.fold_binary _ _ _ _ _ (.binary .until hp hq) (.unary .always hp)]
+  rfl
+
+-- [proof->req~compiler-alloy-temporal-target~1]
+theorem let_holds (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat)
+    (r : Rel) (p : Formula) (hp : p.Built) (lets : LetEnv := []) :
+    (Formula.let_ r p).Holds s w τ e t lets ↔
+      p.Holds s w τ e t ((fun u => r.eval s w τ e u lets) :: lets) := by
+  simp only [Formula.Holds, Formula.fold_let _ _ _ _ hp]
+  rfl
+
+theorem let_defined (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat)
+    (r : Rel) (p : Formula) (hp : p.Built) (lets : LetEnv := []) :
+    (Formula.let_ r p).Defined s w τ e t lets ↔
+      p.Defined s w τ e t ((fun u => r.eval s w τ e u lets) :: lets) := by
+  simp only [Formula.Defined, Formula.fold_let _ _ _ _ hp]
   rfl
 
 end ClaferCompiler.Backend.Alloy.Temporal

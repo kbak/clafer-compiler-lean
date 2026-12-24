@@ -15,21 +15,23 @@ open IR.Behavioral
 variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs k}
   {s : Schema} {τ : Trace} {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)}
   {labels : Fin o ↪ Nat} {c : Context n} {ρ : Clafer.Behavioral.Environment (Completion o) n}
-  {e : Environment} {t : Nat} {next : Pass k} {fuel : Nat}
+  {e : Environment} {t : Nat} {lets : LetEnv} {active : Fin n → Bool} {next : Pass k} {fuel : Nat}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
     (ih : PassObservation v b s τ σ labels next)
-    (hc : LexicalRows b s τ labels c ρ e)
+    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (fold : ∀ op ds a range result,
       Expression.Ranges.IntegerBound b c.estimates (.fold op ds a) range →
+      LetAnalysis.VarsOkInteger active (fun i => c.varRigid[i]) (.fold op ds a) →
       (lowerStep v b fuel next).integer c (.fold op ds a) = .ok result →
       IntegerObservation s b.width τ e t
-        (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers (.fold op ds a) ρ t) result)
+        (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers (.fold op ds a) ρ t) result lets)
     (bound : Expression.Ranges.IntegerBound b c.estimates a range)
+    (vars : LetAnalysis.VarsOkInteger active (fun i => c.varRigid[i]) a)
     (success : (lowerStep v b fuel next).integer c a = .ok result) :
     IntegerObservation s b.width τ e t
-      (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers a ρ t) result := by
+      (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers a ρ t) result lets := by
   cases a with
   | literal z =>
     cases bound with
@@ -55,7 +57,9 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
           have checked := collectionEstimate_certificate hr
           have same := Expression.Ranges.collection_unique body checked
           have sumFits : (IR.BehavioralArithmetic.setSumRange estimate.budget estimate.values).fits b.width = true := same ▸ sumFits
-          apply IntegerObservation.coerce labels (ih.collection hc t a value _ checked ha)
+          apply IntegerObservation.coerce labels
+            (ih.collection hc a value _ checked
+              (vars.step fun _ _ h => h) ha)
             c.lexical.aliases estimate hm.positive hm.small
             (fun entry he => (hc.aliases entry he).term) ?_ ?_ ?_ ?_ sumFits
           · intro S hs x hx
@@ -77,7 +81,9 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
             simpa [lowerStep, bind, Except.bind, pure, Except.pure, hr, ha] using success
           subst result
           have checked := collectionEstimate_certificate hr
-          apply IntegerObservation.extract labels (ih.collection hc t a value _ body ha)
+          apply IntegerObservation.extract labels
+            (ih.collection hc a value _ body
+              (vars.step fun _ _ h => h) ha)
             estimate.values hm.positive hm.small
           intro S hs z hz
           have zbound := (Ranges.collection_bound hm.ranges hc.ranges checked hs).extract hz
@@ -97,7 +103,9 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
           have checked := collectionEstimate_certificate hr
           have same := Expression.Ranges.collection_unique body checked
           have fits : (IR.BehavioralArithmetic.countRange estimate.budget).fits b.width = true := same ▸ fits
-          apply IntegerObservation.cardinality (ih.collection hc t a value _ checked ha)
+          apply IntegerObservation.cardinality
+            (ih.collection hc a value _ checked
+              (vars.step fun _ _ h => h) ha)
             (completionAtom labels).injective (c.captureAliases estimate.values) estimate.budget
             (fun entry he => (hc.aliases entry (List.mem_filter.mp he).1).term) ?_ ?_ ?_
           · intro S hs x hx
@@ -120,8 +128,12 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
           have eq : integerBinary op av dv = result := by
             simpa [lowerStep, bind, Except.bind, pure, Except.pure, ha, hd] using success
           subst result
-          exact IntegerObservation.binary (ih.integer hc t a av _ left ha)
-            (ih.integer hc t d dv _ right hd) op _ _ checked
+          exact IntegerObservation.binary
+            (ih.integer hc a av _ left (vars.step fun _ _ h => by
+              simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1) ha)
+            (ih.integer hc d dv _ right (vars.step fun _ _ h => by
+              simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2) hd)
+            op _ _ checked
             (fun _ hz => Ranges.integer_bound hm.ranges hc.ranges left hz)
             (fun _ hz => Ranges.integer_bound hm.ranges hc.ranges right hz)
   | negate a =>
@@ -133,7 +145,9 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
         have eq : integerNegate value = result := by
           simpa [lowerStep, bind, Except.bind, pure, Except.pure, ha] using success
         subst result
-        apply IntegerObservation.negate (ih.integer hc t a value _ body ha)
+        apply IntegerObservation.negate
+          (ih.integer hc a value _ body
+            (vars.step fun _ _ h => h) ha)
         · have pow : 0 < 2 ^ (b.width - 1) := Nat.pow_pos (by decide)
           simp only [Backend.Alloy.fitsInt, Bool.and_eq_true, decide_eq_true_eq,
             Backend.Alloy.minInt, Backend.Alloy.maxInt]
@@ -143,7 +157,7 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
         · intro z hz
           exact interval_fits_value _ fits (SemanticsBridge.BehavioralArithmetic.negate_range
             (Ranges.integer_bound hm.ranges hc.ranges body hz))
-  | fold op ds a => exact fold op ds a range result bound success
+  | fold op ds a => exact fold op ds a range result bound vars success
   | ite cond a d =>
     cases bound with
     | ite condBound left right _ =>
@@ -159,7 +173,12 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
             have eq : Value.conditional cv av dv = result := by
               simpa [lowerStep, bind, Except.bind, pure, Except.pure, hcond, ha, hd] using success
             subst result
-            exact IntegerObservation.conditional (ih.formula hc t cond cv condBound hcond)
-              (ih.integer hc t a av _ left ha) (ih.integer hc t d dv _ right hd)
+            exact IntegerObservation.conditional
+              (ih.formula hc cond cv condBound (vars.step fun _ _ h => by
+                simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1.1) hcond)
+              (ih.integer hc a av _ left (vars.step fun _ _ h => by
+                simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1.2) ha)
+              (ih.integer hc d dv _ right (vars.step fun _ _ h => by
+                simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2) hd)
 
 end ClaferCompiler.Correctness.Behavioral.Full.Expressions

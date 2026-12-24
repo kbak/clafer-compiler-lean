@@ -16,26 +16,30 @@ namespace Expressions
 /-- The executable initial context contains a frozen cover of every object and
 all representable integer literals, with no hypothesis about expression truth. -/
 theorem attachmentContextWith (v : IR.BehavioralStructural.Validated k) (b : Bounds)
-    (s : Schema) (τ : Trace) (labels : Fin o ↪ Nat) (owner : Fin o)
+    (s : Schema) (τ : Trace) (σ : Clafer.Behavioral.Trace (Fin k) (Completion o))
+    (labels : Fin o ↪ Nat) (owner : Fin o)
     (objects : List (Fin o)) (length : objects.length = b.objects) (covers : ∀ x, x ∈ objects)
     (this : Rel) (term : this.Term)
-    (thisRows : ∀ t, Mixed.Unary (completionAtom labels) {Sum.inl owner}
-      (this.eval s b.bitwidth τ (.object (labels owner) :: objects.map (fun x => .object (labels x))) t)) :
-    LexicalRows (estimates v b) s τ labels
-      { context b with lexical := { (context b).lexical with this := this } }
+    (thisRows : ∀ u, Mixed.Unary (completionAtom labels) {Sum.inl owner}
+      (this.eval s b.bitwidth τ (.object (labels owner) :: objects.map (fun x => .object (labels x))) u))
+    (t : Nat) (liveOwner : Option Nat)
+    (hlive : ∀ d : Fin k, liveOwner = some d.val → Sum.inl owner ∈ (σ.raw (Sets.model v) t).head d) :
+    LexicalRows v (estimates v b) s τ σ labels
+      { context b with lexical := { (context b).lexical with this := this }, liveOwner := liveOwner }
       (.closed (Sum.inl owner))
-      (.object (labels owner) :: objects.map (fun x => .object (labels x))) := by
+      (.object (labels owner) :: objects.map (fun x => .object (labels x))) t [] Fin.elim0 := by
   have aliasAt (i : Nat) (hi : i < objects.length) :
-      ∀ t, Mixed.Unary (completionAtom labels) {Sum.inl objects[i]}
+      ∀ u, Mixed.Unary (completionAtom labels) {Sum.inl objects[i]}
         ((Rel.var (i + 1)).eval s b.bitwidth τ
-          (.object (labels owner) :: objects.map (fun x => .object (labels x))) t) := by
-    intro t row
+          (.object (labels owner) :: objects.map (fun x => .object (labels x))) u) := by
+    intro u row
     change row ∈ (((.object (labels owner) :: objects.map (fun x => .object (labels x)))[i + 1]?).toList.map
       fun x => [x]) ↔ ∃ x ∈ ({Sum.inl objects[i]} : Set (Completion o)), row = [completionAtom labels x]
     simp [hi]
-  refine ⟨⟨term, thisRows, trivial, (fun i => Fin.elim0 i), (fun i => Fin.elim0 i), (fun i => Fin.elim0 i)⟩,
-    ⟨?_, (fun i => Fin.elim0 i)⟩, ?_, ?_⟩
-  · refine ⟨Set.finite_singleton _, by simp [estimates], ?_⟩
+  refine ⟨⟨term, thisRows, trivial, (fun i => Fin.elim0 i), (fun i => Fin.elim0 i),
+    (fun i => Fin.elim0 i), (fun i => Fin.elim0 i), fun i hi => by simp [context] at hi⟩,
+    ⟨?_, (fun i => Fin.elim0 i)⟩, ?_, ?_, hlive⟩
+  · refine ⟨Set.finite_singleton _, by simp [estimates], by simp [estimates], ?_⟩
     intro x hx typed
     obtain rfl := Set.mem_singleton_iff.mp hx
     obtain ⟨z, impossible⟩ := (completeIntegers_domain _).mp typed
@@ -62,17 +66,21 @@ theorem attachmentContextWith (v : IR.BehavioralStructural.Validated k) (b : Bou
         exact ⟨fit.1.2, fit.2⟩
       refine ⟨.integer z, List.mem_append_right _
         (List.mem_map.mpr ⟨z, (integerCandidates_member _ _).mpr range, rfl⟩), ?_⟩
-      intro t
+      intro u
       exact Extreme.integer_rows labels z fit
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem attachmentContext (v : IR.BehavioralStructural.Validated k) (b : Bounds)
-    (s : Schema) (τ : Trace) (labels : Fin o ↪ Nat) (owner : Fin o)
-    (objects : List (Fin o)) (length : objects.length = b.objects) (covers : ∀ x, x ∈ objects) :
-    LexicalRows (estimates v b) s τ labels (context b) (.closed (Sum.inl owner))
-      (.object (labels owner) :: objects.map (fun x => .object (labels x))) :=
-  attachmentContextWith v b s τ labels owner objects length covers (.var 0) (.var 0)
-    (fun _ => Mixed.unary_singleton _)
+    (s : Schema) (τ : Trace) (σ : Clafer.Behavioral.Trace (Fin k) (Completion o))
+    (labels : Fin o ↪ Nat) (owner : Fin o)
+    (objects : List (Fin o)) (length : objects.length = b.objects) (covers : ∀ x, x ∈ objects)
+    (t : Nat) (liveOwner : Option Nat)
+    (hlive : ∀ d : Fin k, liveOwner = some d.val → Sum.inl owner ∈ (σ.raw (Sets.model v) t).head d) :
+    LexicalRows v (estimates v b) s τ σ labels { context b with liveOwner := liveOwner }
+      (.closed (Sum.inl owner))
+      (.object (labels owner) :: objects.map (fun x => .object (labels x))) t [] Fin.elim0 :=
+  attachmentContextWith v b s τ σ labels owner objects length covers (.var 0) (.var 0)
+    (fun _ => Mixed.unary_singleton _) t liveOwner hlive
 
 end Expressions
 
@@ -82,14 +90,23 @@ variable {v : IR.BehavioralStructural.Validated k}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem root_attachmentContext (rep : TraceRep v source target) (b : Bounds)
-    (objects : List (Fin o)) (length : objects.length = b.objects) (covers : ∀ x, x ∈ objects) :
-    Expressions.LexicalRows (estimates v b) (schema v) target.unfold rep.labels
-      { context b with lexical := { (context b).lexical with this := root v } }
+    (σ : Clafer.Behavioral.Trace (Fin k) (Completion o))
+    (objects : List (Fin o)) (length : objects.length = b.objects) (covers : ∀ x, x ∈ objects)
+    (t : Nat)
+    (hroot : Sum.inl source.objects.identities.root ∈ (σ.raw (Sets.model v) t).head v.core.structural.root) :
+    Expressions.LexicalRows v (estimates v b) (schema v) target.unfold σ rep.labels
+      { context b with
+        lexical := { (context b).lexical with this := root v }
+        liveOwner := some v.core.structural.root.val }
       (.closed (Sum.inl source.objects.identities.root))
-      (.object (rep.label source.objects.identities.root) :: objects.map (fun x => .object (rep.label x))) :=
-  Expressions.attachmentContextWith v b (schema v) target.unfold rep.labels
+      (.object (rep.label source.objects.identities.root) :: objects.map (fun x => .object (rep.label x)))
+      t [] Fin.elim0 :=
+  Expressions.attachmentContextWith v b (schema v) target.unfold σ rep.labels
     source.objects.identities.root objects length covers (root v) (root_term v)
-    (fun t => rep.root_completed v.core.structural.root b.bitwidth _ t)
+    (fun u => rep.root_completed v.core.structural.root b.bitwidth _ u) t
+    (some v.core.structural.root.val) (fun d hd => by
+      have heq : d = v.core.structural.root := Fin.ext (Option.some.inj hd).symm
+      exact heq ▸ hroot)
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 /-- Reuses the established existential pool-cover argument with the full

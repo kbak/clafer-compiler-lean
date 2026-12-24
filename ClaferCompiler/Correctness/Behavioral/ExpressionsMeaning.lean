@@ -10,30 +10,35 @@ open Backend.Alloy.Behavioral
 
 namespace Encoding
 
-@[simp] theorem holds_truth : Formula.truth.Holds s w τ e t ↔ True := Iff.rfl
+@[simp] theorem holds_truth : Formula.truth.Holds s w τ e t lets ↔ True := Iff.rfl
 @[simp] theorem holds_neg (hp : Formula.Built p) :
-    (Formula.unary .neg p).Holds s w τ e t ↔ ¬ p.Holds s w τ e t := by
+    (Formula.unary .neg p).Holds s w τ e t lets ↔ ¬ p.Holds s w τ e t lets := by
   simp only [Formula.Holds, Formula.fold_unary _ _ _ _ hp]
   rfl
 @[simp] theorem holds_and (hp : Formula.Built p) (hq : Formula.Built q) :
-    (Formula.binary .conj p q).Holds s w τ e t ↔ p.Holds s w τ e t ∧ q.Holds s w τ e t := by
+    (Formula.binary .conj p q).Holds s w τ e t lets ↔ p.Holds s w τ e t lets ∧ q.Holds s w τ e t lets := by
   simp only [Formula.Holds, Formula.fold_binary _ _ _ _ _ hp hq]
   rfl
 @[simp] theorem holds_or (hp : Formula.Built p) (hq : Formula.Built q) :
-    (Formula.binary .disj p q).Holds s w τ e t ↔ p.Holds s w τ e t ∨ q.Holds s w τ e t := by
+    (Formula.binary .disj p q).Holds s w τ e t lets ↔ p.Holds s w τ e t lets ∨ q.Holds s w τ e t lets := by
   simp only [Formula.Holds, Formula.fold_binary _ _ _ _ _ hp hq]
   rfl
 @[simp] theorem holds_implies (hp : Formula.Built p) (hq : Formula.Built q) :
-    (Formula.binary .implies p q).Holds s w τ e t ↔ (p.Holds s w τ e t → q.Holds s w τ e t) := by
+    (Formula.binary .implies p q).Holds s w τ e t lets ↔ (p.Holds s w τ e t lets → q.Holds s w τ e t lets) := by
   simp only [Formula.Holds, Formula.fold_binary _ _ _ _ _ hp hq]
   rfl
 @[simp] theorem holds_all (hp : Formula.Built p) :
-    (Formula.all r p).Holds s w τ e t ↔ ∀ x, [x] ∈ r.eval s w τ e t → p.Holds s w τ (x :: e) t := by
+    (Formula.all r p).Holds s w τ e t lets ↔ ∀ x, [x] ∈ r.eval s w τ e t lets → p.Holds s w τ (x :: e) t lets := by
   simp only [Formula.Holds, Formula.fold_all _ _ _ hp]
   rfl
 @[simp] theorem holds_exists (hp : Formula.Built p) :
-    (Formula.exists_ r p).Holds s w τ e t ↔ ∃ x, [x] ∈ r.eval s w τ e t ∧ p.Holds s w τ (x :: e) t := by
+    (Formula.exists_ r p).Holds s w τ e t lets ↔ ∃ x, [x] ∈ r.eval s w τ e t lets ∧ p.Holds s w τ (x :: e) t lets := by
   simp only [Formula.Holds, Formula.fold_exists _ _ _ hp]
+  rfl
+@[simp] theorem holds_let (hp : Formula.Built p) :
+    (Formula.let_ r p).Holds s w τ e t lets ↔
+      p.Holds s w τ e t ((fun u => r.eval s w τ e u lets) :: lets) := by
+  simp only [Formula.Holds, Formula.fold_let _ _ _ _ hp]
   rfl
 
 structure Built (a : Translation) : Prop where
@@ -111,20 +116,20 @@ theorem parentPresent_meaning {U : Type} (v : IR.Structural.Layout k) (w : Nat)
     Clafer.Behavioral.Step.relation, Set.Nonempty]
 
 theorem initially_meaning (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p a : Formula) (hp : p.Built) (ha : a.Built) (t : Nat) :
-    (initially p a).Holds s w τ e t ↔
-      ((p.Holds s w τ e t ∧ (t = 0 ∨ ∃ j, t = j + 1 ∧ ¬ p.Holds s w τ e j)) →
-        a.Holds s w τ e t) := by
+    (p a : Formula) (hp : p.Built) (ha : a.Built) (t : Nat) (lets : LetEnv := []) :
+    (initially p a).Holds s w τ e t lets ↔
+      ((p.Holds s w τ e t lets ∧ (t = 0 ∨ ∃ j, t = j + 1 ∧ ¬ p.Holds s w τ e j lets)) →
+        a.Holds s w τ e t lets) := by
   have hbirth : p.birth.Built := .binary .conj hp (.unary .neg (.unary .before hp))
   rw [initially, holds_implies hbirth ha]
   cases t with
-  | zero => simp [birth_initial s w τ e p hp]
-  | succ t => simp [birth_succ s w τ e p hp]
+  | zero => simp [birth_initial s w τ e p hp lets]
+  | succ t => simp [birth_succ s w τ e p hp t lets]
 
 theorem atEnd_meaning (s : Schema) (w : Nat) (τ : Trace) (e : Environment)
-    (p a : Formula) (hp : p.Built) (ha : a.Built) (t : Nat) :
-    (atEnd p a).Holds s w τ e t ↔
-      ((p.Holds s w τ e t ∧ ¬ p.Holds s w τ e (t + 1)) → a.Holds s w τ e t) := by
+    (p a : Formula) (hp : p.Built) (ha : a.Built) (t : Nat) (lets : LetEnv := []) :
+    (atEnd p a).Holds s w τ e t lets ↔
+      ((p.Holds s w τ e t lets ∧ ¬ p.Holds s w τ e (t + 1) lets) → a.Holds s w τ e t lets) := by
   rw [atEnd, holds_implies (.binary .conj hp (.unary .neg (.unary .after hp))) ha,
     holds_and hp (.unary .neg (.unary .after hp)), holds_neg (.unary .after hp)]
   simp only [Formula.Holds, Formula.fold_unary _ _ _ _ hp]

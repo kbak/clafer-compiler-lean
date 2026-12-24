@@ -95,7 +95,23 @@ def cases : List (String × Bool × Module) := [
       (.compare .eq (.multiply (.literal 3) (.count (.sig 0))) (.literal 3))
       (after (.compare .eq (.multiply (.literal 3) (.count (.sig 0))) (.literal 0)))) [p, toggle]),
   ("mutable-identity-one", false, base (and_ (.mult .one (.sig 0))
-      (after (.equal (.sig 0) (.empty .unary)))) [always p])
+      (after (.equal (.sig 0) (.empty .unary)))) [always p]),
+  ("let-call-by-name", true, base (.let_ (.sig 0)
+      (and_ (.mult .some (.letVar 0)) (after (not_ (.mult .some (.letVar 0)))))) [p, toggle]),
+  ("let-not-frozen", false, base (.let_ (.sig 0)
+      (and_ (.mult .some (.letVar 0)) (after (.mult .some (.letVar 0))))) [p, toggle]),
+  ("let-exists-interleaved", true, base (.exists_ (.sig 0) (.let_ (.sig 0)
+      (after (and_ (.mult .some (.var 0)) (not_ (.mult .some (.letVar 0))))))) [p, toggle]),
+  ("let-nested-shadowing", true, base (.let_ (.sig 0) (.let_ (.empty .unary)
+      (and_ (.mult .some (.letVar 1)) (not_ (.mult .some (.letVar 0)))))) [p]),
+  ("let-cardinality", true, base (.let_ (.sig 0)
+      (and_ (.compare .eq (.count (.letVar 0)) (.literal 1))
+        (after (.compare .eq (.count (.letVar 0)) (.literal 0))))) [p, toggle]),
+  ("let-inside-after", true, base (after (.let_ (.sig 0) (not_ (.mult .some (.letVar 0))))) [p, toggle]),
+  ("let-field-image", true, { fieldModel true with
+      command := { (fieldModel true).command with
+        body := .let_ (.join (.sig 0) (.field 0))
+          (and_ (.mult .some (.letVar 0)) (after (not_ (.mult .some (.letVar 0))))) } })
 ]
 
 /-- Constructor coverage includes nested capture, noncommutative relations,
@@ -112,7 +128,10 @@ def syntaxBodies : List Formula :=
   [.truth, .falsity, .compare .eq (.literal (-8)) (.literal (-8)),
    .compare .lt (.count r) (.add (.literal 1) (.literal 2)),
    .compare .le (.subtract (.literal 3) (.count r)) (.literal 3),
-   .all r (.exists_ r (after (.equal (.var 1) (.var 0))))]
+   .all r (.exists_ r (after (.equal (.var 1) (.var 0)))),
+   .let_ r (.equal (.letVar 0) r),
+   .all r (.let_ r (.equal (.var 0) (.letVar 0))),
+   .let_ (.union r (.empty .unary)) (.mult .some (.letVar 0))]
 
 def cycle : Lasso := ⟨[7], [⟨[[7]], [], []⟩, ⟨[[]], [], []⟩], 0, by decide, by decide⟩
 def prefixed : Lasso := ⟨[7], [⟨[[]], [], []⟩, ⟨[[7]], [], []⟩, ⟨[[]], [], []⟩],
@@ -186,6 +205,17 @@ theorem nested_integer_literal_rejected :
 
 theorem bad_binding_rejected : (check (base (.mult .one (.var 0)))).isOk = false := by decide
 
+theorem bad_let_binding_rejected : (check (base (.mult .one (.letVar 0)))).isOk = false := by decide
+
+theorem bad_let_depth_rejected :
+    (check (base (.let_ (.sig 0) (.mult .one (.letVar 1))))).isOk = false := by decide
+
+theorem bad_let_arity_rejected :
+    (check (base (.let_ (.product (.sig 0) (.sig 0)) (.mult .some (.letVar 0))))).isOk = false := by decide
+
+theorem valid_let_admitted :
+    (check (base (.let_ (.sig 0) (.equal (.letVar 0) (.sig 0))))).isOk = true := by decide
+
 -- [utest->req~compiler-alloy-temporal-target~1]
 theorem empty_lasso_rejected : (checkLasso (base p).schema [] [] 0).isOk = false := by decide
 
@@ -210,6 +240,6 @@ theorem malformed_programs_rejected :
       .compare .eq ⟨[.add]⟩ (.literal 0), .compare .eq ⟨[.literal 0, .literal 1]⟩ (.literal 0),
       .compare .eq ⟨[.multiply]⟩ (.literal 0), .compare .eq ⟨[.literal 1, .divide]⟩ (.literal 0),
       .compare .eq ⟨[.literal 1, .remainder]⟩ (.literal 0),
-      ⟨[.unary .after]⟩, ⟨[.truth, .truth]⟩].all fun f => !(check (base f)).isOk) = true := by decide
+      ⟨[.unary .after]⟩, ⟨[.truth, .truth]⟩, ⟨[.let_ (.sig 0)]⟩].all fun f => !(check (base f)).isOk) = true := by decide
 
 end ClaferCompiler.Tests.AlloyTemporal

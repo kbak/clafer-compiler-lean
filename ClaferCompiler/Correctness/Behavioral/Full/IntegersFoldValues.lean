@@ -7,13 +7,13 @@ namespace ClaferCompiler.Correctness.Behavioral.Full
 open Backend.Alloy.Temporal
 open Backend.Alloy.Behavioral.Full
 namespace IntegerFold
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 def sourceValue (op : IR.BehavioralArithmetic.Fold) (sources : List (Option Int)) : Option Int :=
   (sources.mapM id).map fun zs => zs.foldl (scalar op) (initial op)
 
 theorem observations_built
-    (observations : List.Forall₂ (IntegerObservation s w τ e t) sources values) :
+    (observations : List.Forall₂ (fun src v => IntegerObservation s w τ e t src v lets) sources values) :
     ∀ v ∈ values, Full.Value.Built v := by
   induction observations with
   | nil => simp
@@ -31,10 +31,10 @@ theorem mapM_id_eq (sources : List (Option Int)) (zs : List Int) :
     cases a <;> cases zs <;> cases hm : rest.mapM id <;> simp [List.mapM_cons, hm] <;> simp_all
 
 theorem observation_values
-    (observations : List.Forall₂ (IntegerObservation s w τ e t) sources values)
-    (meanings : List.Forall₂ (Full.Value.Meaning s w τ e t) values terms) :
+    (observations : List.Forall₂ (fun src v => IntegerObservation s w τ e t src v lets) sources values)
+    (meanings : List.Forall₂ (fun v x => Full.Value.Meaning s w τ e t v x lets) values terms) :
     ∃ zs, sources = zs.map some ∧
-      List.Forall₂ (fun n z => Arithmetic.Term n ∧ n.eval s w τ e t = some z) terms zs := by
+      List.Forall₂ (fun n z => Arithmetic.Term n ∧ n.eval s w τ e t lets = some z) terms zs := by
   induction observations generalizing terms with
   | nil => cases meanings; exact ⟨[], rfl, .nil⟩
   | @cons source value sources values obs observations ih =>
@@ -45,8 +45,8 @@ theorem observation_values
       exact ⟨z :: zs, by simp [hz, hzs], .cons ⟨ht, he⟩ representations⟩
 
 theorem observations_complete {zs : List Int}
-    (observations : List.Forall₂ (IntegerObservation s w τ e t) (zs.map some) values) :
-    ∃ terms, List.Forall₂ (Full.Value.Meaning s w τ e t) values terms := by
+    (observations : List.Forall₂ (fun src v => IntegerObservation s w τ e t src v lets) (zs.map some) values) :
+    ∃ terms, List.Forall₂ (fun v x => Full.Value.Meaning s w τ e t v x lets) values terms := by
   induction zs generalizing values with
   | nil => cases observations; exact ⟨[], .nil⟩
   | cons z zs ih =>
@@ -60,12 +60,12 @@ theorem observations_complete {zs : List Int}
 /-- The emitted strict occurrence fold preserves every operand position. The
 checked conservative range covers each prefix, including the empty identity. -/
 theorem observation (op : IR.BehavioralArithmetic.Fold)
-    (observations : List.Forall₂ (IntegerObservation s w τ e t) sources values)
+    (observations : List.Forall₂ (fun src v => IntegerObservation s w τ e t src v lets) sources values)
     (range : IR.Expr.Interval) (budget : Nat)
     (size : sources.length ≤ budget)
     (bounds : ∀ source ∈ sources, ∀ z, source = some z → range.Contains z)
     (checked : (IR.Behavioral.Expression.Ranges.foldRange op budget range).fits w = true) :
-    IntegerObservation s w τ e t (sourceValue op sources) (integerFold op values) := by
+    IntegerObservation s w τ e t (sourceValue op sources) (integerFold op values) lets := by
   have builtValues := observations_built observations
   refine ⟨built op values builtValues, ?_, ?_⟩
   · intro n hn

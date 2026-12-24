@@ -72,12 +72,35 @@ def equation (change : Bool) : Except String Temporal.Module := do
     .unary .after (.unary .always (scalar (if change then 1 else 0)))]
   return { out.module.raw with facts := out.module.raw.facts ++ [pins] }
 
+/-- A mandatory scalar child uses the guaranteed-singleton `exists_` capture
+fast path across temporal operators, preserving exact equality of the captured
+value against the next state. -/
+def singletonLet (change : Bool) : Except String Temporal.Module := do
+  let parsed ← BehavioralFull.parsed
+    "Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n"
+  let model := parsed.elaborated.model
+  let v := model.structural
+  let car ← declaration parsed "Car"
+  let speed ← declaration parsed "speed"
+  let bounds : Bounds := {
+    declarations := [((v.core.structural.get car).id, ⟨1, true⟩),
+      ((v.core.structural.get speed).id, ⟨1, true⟩)],
+    objects := 3, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 1⟩ }
+  let out ← (compile ⟨model, .run []⟩ bounds 512).mapError (·.code)
+  let scalar := fun z => Temporal.Formula.subset (.product (head v speed) (.integer z)) (.values 0)
+  let pins := Expressions.all [scalar 0,
+    .unary .after (.unary .always (scalar (if change then 1 else 0)))]
+  return { out.module.raw with facts := out.module.raw.facts ++ [pins] }
+
 -- [utest->req~compiler-full-behavioral-correctness~1]
 -- [utest->req~compiler-behavioral-property-commands~1]
 -- [utest->req~compiler-behavioral-elaboration~1]
+-- [utest->req~compiler-behavioral-partial-lowering~1]
 def cases : Except String (List (String × Bool × Temporal.Module)) := do
   let inheritedInitial := "abstract Parent\n  initial flag ?\np : Parent ?\n"
   let inheritedFinal := "abstract Parent\n  final flag ?\np : Parent ?\n"
+  let optionalLet := "P\n  flag ?\n  [initially (let x = flag in X (no x))]\n"
+  let dyingOwnerLet := "Car ?\n  speed\n  [X (let s = speed in X (no s))]\n"
   let present := [true, true]
   let absent := [false, false]
   let missing := [true, false]
@@ -95,6 +118,22 @@ def cases : Except String (List (String × Bool × Temporal.Module)) := do
     ("full-frontend-nested-assertion-all-owners", false, ← nestedAssertion true),
     ("full-frontend-nested-assertion-one-owner-fails", true, ← nestedAssertion false),
     ("full-frontend-equation-always", true, ← equation false),
-    ("full-frontend-equation-later-change", false, ← equation true)]
+    ("full-frontend-equation-later-change", false, ← equation true),
+    ("full-frontend-singleton-let-stable", true, ← singletonLet false),
+    ("full-frontend-singleton-let-changed", false, ← singletonLet true),
+    ("full-frontend-optional-let-absent-initial", true,
+      ← BehavioralFullTemporal.pinned optionalLet ["P", "flag"] [[true, false], [true, true]]),
+    ("full-frontend-optional-let-present-initial", false,
+      ← BehavioralFullTemporal.pinned optionalLet ["P", "flag"] [[true, true], [true, false]]),
+    ("full-frontend-dying-owner-let-empty", true,
+      ← BehavioralFullTemporal.pinned dyingOwnerLet ["Car", "speed"] [present, absent]),
+    ("full-frontend-dying-owner-let-live", false,
+      ← BehavioralFullTemporal.pinned dyingOwnerLet ["Car", "speed"] [present, present]),
+    ("full-frontend-non-temporal-let-present", true,
+      ← BehavioralFullTemporal.pinned "A ?\n[let a = A in some a]\n" ["A"] [[true]]),
+    ("full-frontend-non-temporal-let-absent", false,
+      ← BehavioralFullTemporal.pinned "A ?\n[let a = A in some a]\n" ["A"] [[false]]),
+    ("full-frontend-rigid-root-let", true,
+      ← BehavioralFullTemporal.pinned "A ?\n[let r = root in X (r = root)]\n" ["A"] [[true], [false]])]
 
 end ClaferCompiler.Tests.BehavioralFullFrontend

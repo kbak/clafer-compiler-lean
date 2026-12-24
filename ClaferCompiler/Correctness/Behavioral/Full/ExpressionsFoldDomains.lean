@@ -27,15 +27,16 @@ variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs
   {s : Schema} {τ : Trace} {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)}
   {labels : Fin o ↪ Nat} {c : Backend.Alloy.Behavioral.Full.Expressions.Context n}
   {ρ : Clafer.Behavioral.Environment (Completion o) n} {e : Environment} {t : Nat}
+  {lets : LetEnv} {active : Fin n → Bool}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem domains (hm : ModelRows v b s τ σ labels)
-    (hc : LexicalRows b s τ labels c ρ e)
+    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
     (cert : Expression.Ranges.CollectionsBound b c.estimates ds estimates)
     (value : SemanticsBridge.Behavioral.Expression.collections (Sets.model v) σ completeIntegers ds ρ t = some sets)
     (represented : List.Forall₂ (fun (r : Rel) S => r.Term ∧
-      Mixed.Unary (completionAtom labels) S (r.eval s b.width τ e t)) relations sets) :
-    List.Forall₂ (DomainRows labels s b.width τ e t) (relations.zip estimates) sets := by
+      Mixed.Unary (completionAtom labels) S (r.eval s b.width τ e t lets)) relations sets) :
+    List.Forall₂ (DomainRows labels s b.width τ e t lets) (relations.zip estimates) sets := by
   have semantic := Ranges.collections_bound hm.ranges hc.ranges cert value
   have fits := estimates_fit cert
   clear cert value
@@ -51,7 +52,7 @@ theorem domains (hm : ModelRows v b s τ σ labels)
       | inr z =>
         exact interval_fits_value _ (fits _ List.mem_cons_self) (hs.values _ hx ⟨z, rfl⟩)
 
-theorem domains_inside (represented : List.Forall₂ (DomainRows labels s w τ e t) pairs sets) :
+theorem domains_inside (represented : List.Forall₂ (DomainRows labels s w τ e t lets) pairs sets) :
     Ranges.unionSets sets ⊆ observedDomain w := by
   have allInside : ∀ S ∈ sets, S ⊆ observedDomain w := by
     induction represented with

@@ -65,13 +65,13 @@ theorem valueResult_built (f : α → Result (Value β))
   | ok value => simpa [valueResult, hf] using bodies x value hf
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
-theorem valueMapM_meaning (a : Value α) (f : α → Result (Value β))
+theorem valueMapM_meaning {lets : LetEnv} (a : Value α) (f : α → Result (Value β))
     (ha : Full.Value.Built a)
     (bodies : ∀ x result, f x = .ok result → Full.Value.Built result)
     (success : valueMapM a f = .ok result) :
-    Full.Value.Meaning s w τ e t result y ↔
-      ∃ x body, Full.Value.Meaning s w τ e t a x ∧ f x = .ok body ∧
-        Full.Value.Meaning s w τ e t body y := by
+    Full.Value.Meaning s w τ e t result y lets ↔
+      ∃ x body, Full.Value.Meaning s w τ e t a x lets ∧ f x = .ok body ∧
+        Full.Value.Meaning s w τ e t body y lets := by
   obtain ⟨rfl, branches⟩ := valueMapM_expansion a f success
   rw [Full.Value.bind_meaning a _ ha (valueResult_built f bodies)]
   constructor

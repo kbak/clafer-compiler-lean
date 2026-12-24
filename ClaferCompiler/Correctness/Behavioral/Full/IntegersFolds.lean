@@ -7,7 +7,7 @@ namespace ClaferCompiler.Correctness.Behavioral.Full
 open Backend.Alloy.Temporal
 open Backend.Alloy.Behavioral.Full
 namespace IntegerFold
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 def operator (op : IR.BehavioralArithmetic.Fold) : IR.BehavioralArithmetic.Binary :=
   if op == .sum then .add else .multiply
@@ -27,8 +27,8 @@ theorem binary_built (op : IR.BehavioralArithmetic.Binary)
 
 theorem binary_meaning (op : IR.BehavioralArithmetic.Binary)
     (ha : Full.Value.Built a) (hb : Full.Value.Built b) :
-    Full.Value.Meaning s w τ e t (integerBinary op a b) n ↔
-      ∃ x y, Full.Value.Meaning s w τ e t a x ∧ Full.Value.Meaning s w τ e t b y ∧
+    Full.Value.Meaning s w τ e t (integerBinary op a b) n lets ↔
+      ∃ x y, Full.Value.Meaning s w τ e t a x lets ∧ Full.Value.Meaning s w τ e t b y lets ∧
         n = Backend.Alloy.Behavioral.Arithmetic.binary op x y := by
   rw [integerBinary, Full.Value.map_meaning]
   simp only [Prod.exists, Full.Value.pair_meaning a b ha hb]
@@ -47,9 +47,9 @@ theorem foldl_built (op : IR.BehavioralArithmetic.Fold) (values : List (Value In
 theorem foldl_meaning (op : IR.BehavioralArithmetic.Fold) (values : List (Value Integer))
     (built : ∀ x ∈ values, Full.Value.Built x) (a : Value Integer) (ha : Full.Value.Built a) :
     Full.Value.Meaning s w τ e t
-      (values.foldl (fun acc v => integerBinary (operator op) acc v) a) n ↔
-    ∃ start xs, Full.Value.Meaning s w τ e t a start ∧
-      List.Forall₂ (Full.Value.Meaning s w τ e t) values xs ∧ n = term op xs start := by
+      (values.foldl (fun acc v => integerBinary (operator op) acc v) a) n lets ↔
+    ∃ start xs, Full.Value.Meaning s w τ e t a start lets ∧
+      List.Forall₂ (fun v x => Full.Value.Meaning s w τ e t v x lets) values xs ∧ n = term op xs start := by
   induction values generalizing a with
   | nil => simp [term, List.forall₂_nil_left_iff]
   | cons v vs ih =>
@@ -69,12 +69,12 @@ theorem built (op : IR.BehavioralArithmetic.Fold) (values : List (Value Integer)
 
 theorem meaning (op : IR.BehavioralArithmetic.Fold) (values : List (Value Integer))
     (h : ∀ x ∈ values, Full.Value.Built x) :
-    Full.Value.Meaning s w τ e t (integerFold op values) n ↔
-      ∃ xs, List.Forall₂ (Full.Value.Meaning s w τ e t) values xs ∧
+    Full.Value.Meaning s w τ e t (integerFold op values) n lets ↔
+      ∃ xs, List.Forall₂ (fun v x => Full.Value.Meaning s w τ e t v x lets) values xs ∧
         n = term op xs (.literal (initial op)) := by
   change Full.Value.Meaning s w τ e t
     (values.foldl (fun acc v => integerBinary (operator op) acc v)
-      (.pure (.literal (initial op)))) n ↔ _
+      (.pure (.literal (initial op)))) n lets ↔ _
   rw [foldl_meaning op values h _ (Full.Value.pure_built _)]
   simp only [Full.Value.pure_meaning]
   aesop
@@ -83,19 +83,19 @@ theorem meaning (op : IR.BehavioralArithmetic.Fold) (values : List (Value Intege
 /-- Every intermediate target scalar is checked against the mathematical
 before value. The independent target overflow semantics is never ignored. -/
 theorem term_eval (op : IR.BehavioralArithmetic.Fold)
-    (represented : List.Forall₂ (fun n z => Arithmetic.Term n ∧ n.eval s w τ e t = some z) ns zs)
-    (ha : Arithmetic.Term a) (he : a.eval s w τ e t = some value)
+    (represented : List.Forall₂ (fun n z => Arithmetic.Term n ∧ n.eval s w τ e t lets = some z) ns zs)
+    (ha : Arithmetic.Term a) (he : a.eval s w τ e t lets = some value)
     (fit : ∀ before, before <+: zs → Backend.Alloy.fitsInt w (before.foldl (scalar op) value) = true) :
     Arithmetic.Term (term op ns a) ∧
-      (term op ns a).eval s w τ e t = some (zs.foldl (scalar op) value) := by
+      (term op ns a).eval s w τ e t lets = some (zs.foldl (scalar op) value) := by
   induction represented generalizing a value with
   | nil => exact ⟨ha, he⟩
   | @cons n z ns zs hn hz ih =>
     have nextTerm : Arithmetic.Term (Backend.Alloy.Behavioral.Arithmetic.binary (operator op) a n) :=
       .binary _ ha hn.1
-    have nextEval : (Backend.Alloy.Behavioral.Arithmetic.binary (operator op) a n).eval s w τ e t =
+    have nextEval : (Backend.Alloy.Behavioral.Arithmetic.binary (operator op) a n).eval s w τ e t lets =
         some (scalar op value z) := by
-      rw [Arithmetic.eval_binary _ ha hn.1, he, hn.2]
+      rw [Arithmetic.eval_binary _ ha hn.1 s w τ e t lets, he, hn.2]
       have fitNext := fit [z] (by simp)
       cases op <;>
         simpa [operator, scalar, IR.BehavioralArithmetic.Binary.eval, IR.BehavioralArithmetic.Binary.apply]
@@ -112,14 +112,14 @@ theorem pure_built (op : IR.BehavioralArithmetic.Fold) (terms : List Integer) :
   exact Full.Value.pure_built n
 
 theorem pure_meaning (op : IR.BehavioralArithmetic.Fold) (terms : List Integer) :
-    Full.Value.Meaning s w τ e t (integerFold op (terms.map Value.pure)) n ↔
+    Full.Value.Meaning s w τ e t (integerFold op (terms.map Value.pure)) n lets ↔
       n = term op terms (.literal (initial op)) := by
   rw [meaning op _ (by
     intro value hv
     obtain ⟨n, _, rfl⟩ := List.mem_map.mp hv
     exact Full.Value.pure_built n)]
   have pair (xs : List Integer) :
-      List.Forall₂ (Full.Value.Meaning s w τ e t) (terms.map Value.pure) xs ↔ terms = xs := by
+      List.Forall₂ (fun v x => Full.Value.Meaning s w τ e t v x lets) (terms.map Value.pure) xs ↔ terms = xs := by
     simp only [List.forall₂_map_left_iff, Full.Value.pure_meaning, eq_comm]
     rw [List.forall₂_eq_eq_eq]
   simp only [pair]

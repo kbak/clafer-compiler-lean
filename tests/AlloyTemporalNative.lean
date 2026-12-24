@@ -64,11 +64,15 @@ def run (args : List String) : IO Unit := do
     if let some expected := expected then
       IO.FS.writeFile (root / s!"{id}.expected") (if expected then "sat" else "bounded_unsat")
   let text := serialize (base p)
+  let letText := serialize (base (.let_ (.sig 0) (.mult .some (.letVar 0))))
   let mutations := [text ++ "run { ( no none ) } for 4 Int , 1 .. 4 steps\n",
     text.replace "some" "sometime", text.replace "cc0" "cc1",
     text.replace "1 .. 4" "1 ... 4", text.replace " steps" " step",
     text.replace "( some ( cc0 ) )" "( some ( cc2 ) )",
-    text.replace "( some ( cc0 ) )" "( some ( cc0 )", text.replace "var sig" "variable sig"]
+    text.replace "( some ( cc0 ) )" "( some ( cc0 )", text.replace "var sig" "variable sig",
+    letText.replace "let " "letx ", letText.replace " = " " : ",
+    letText.replace " | " " ", letText.replace "( let cc2" "( let cc6",
+    letText.replace "( some ( cc2 ) )" "( some ( cc6 ) )"]
   for bad in mutations do
     if (parse bad).isSome then throw (IO.userError s!"malformed text accepted: {bad}")
   for depth in [0, 1, 16, 128] do

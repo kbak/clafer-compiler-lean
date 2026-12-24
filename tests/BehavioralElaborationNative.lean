@@ -225,8 +225,8 @@ def ranges : IO Unit := do
     let m ← load ("A *\nr -> int *\n[" ++ expression ++ "]\n")
     let formula ← body m
     let bounds : Expression.Ranges.Inputs m.elaborated.declarations.resolved.count :=
-      ⟨width, ⟨1, ⟨0, 0⟩⟩, ⟨1, ⟨0, 0⟩⟩,
-        Vector.replicate _ ⟨3, ⟨2, 2⟩⟩, (fun _ => ⟨3, ⟨2, 2⟩⟩), Vector.replicate _ true, fun _ => true⟩
+      ⟨width, ⟨1, ⟨0, 0⟩, 0⟩, ⟨1, ⟨0, 0⟩, 1⟩,
+        Vector.replicate _ ⟨3, ⟨2, 2⟩, 0⟩, (fun _ => ⟨3, ⟨2, 2⟩, 0⟩), Vector.replicate _ true, fun _ => true⟩
     match Expression.Ranges.analyze bounds 256 formula #v[], expected with
     | .ok _, none => pure ()
     | .error d, some code => unless d.code == code do fail (expression ++ ": " ++ d.code)
@@ -236,7 +236,7 @@ def ranges : IO Unit := do
       | fail "range budget exhaustion silently accepted"
     unless exhausted.code == "behavioral.range-budget" do fail "range budget diagnostic"
   let bad : Expression.Ranges.Inputs 1 :=
-    ⟨4, ⟨1, ⟨0, 0⟩⟩, ⟨1, ⟨0, 0⟩⟩, #v[⟨1, ⟨8, 8⟩⟩], (fun _ => ⟨1, ⟨8, 8⟩⟩), #v[true], fun _ => true⟩
+    ⟨4, ⟨1, ⟨0, 0⟩, 0⟩, ⟨1, ⟨0, 0⟩, 1⟩, #v[⟨1, ⟨8, 8⟩, 0⟩], (fun _ => ⟨1, ⟨8, 8⟩, 0⟩), #v[true], fun _ => true⟩
   for path in [SetExpr.diff .empty (.extent 0), .inter .empty (.extent 0),
       .diff .empty (.step .parent .this)] do
     let .error d := Expression.Ranges.analyze bad 32

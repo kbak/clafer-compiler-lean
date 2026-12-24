@@ -34,7 +34,7 @@ theorem mapM_ok {α β ε : Type} (f : α → Except ε β) (xs : List α) (ys :
 end Expressions
 
 namespace Value
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 /-- Syntax obligations refer only to the choices present in the value. -/
 theorem use_built_mem (a : Backend.Alloy.Behavioral.Full.Value α) (f : α → Formula)
@@ -49,11 +49,11 @@ theorem use_built_mem (a : Backend.Alloy.Behavioral.Full.Value α) (f : α → F
 
 theorem use_meaning_mem (a : Backend.Alloy.Behavioral.Full.Value α) (f : α → Formula)
     (ha : Built a) (hf : ∀ g x, (g, x) ∈ a.cases → (f x).Built) :
-    (a.use f).Holds s w τ e t ↔ ∃ x, Meaning s w τ e t a x ∧ (f x).Holds s w τ e t := by
+    (a.use f).Holds s w τ e t lets ↔ ∃ x, Meaning s w τ e t a x lets ∧ (f x).Holds s w τ e t lets := by
   rcases a with ⟨choices⟩
   induction choices with
   | nil =>
-    change False ↔ ∃ x, Meaning s w τ e t ⟨[]⟩ x ∧ (f x).Holds s w τ e t
+    change False ↔ ∃ x, Meaning s w τ e t ⟨[]⟩ x lets ∧ (f x).Holds s w τ e t lets
     simp [Meaning]
   | cons choice choices ih =>
     rcases choice with ⟨g, x⟩
@@ -64,7 +64,7 @@ theorem use_meaning_mem (a : Backend.Alloy.Behavioral.Full.Value α) (f : α →
     have hft : ∀ h y, (h, y) ∈ choices → (f y).Built :=
       fun h y hy => hf h y (by simp [hy])
     change (Formula.binary .disj (.binary .conj g (f x))
-      ((Backend.Alloy.Behavioral.Full.Value.mk choices).use f)).Holds s w τ e t ↔ _
+      ((Backend.Alloy.Behavioral.Full.Value.mk choices).use f)).Holds s w τ e t lets ↔ _
     rw [holds_or (.binary .conj hg hfx) (use_built_mem _ _ ht hft),
       holds_and hg hfx, ih ht hft]
     simp only [Meaning, List.mem_cons, Prod.mk.injEq]
@@ -160,14 +160,14 @@ theorem component_built (h : Partial.Built p) (part : Option (Option Bool)) :
   | some sign => exact h.truth.part sign
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
-theorem partialMapM_meaning (a : Backend.Alloy.Behavioral.Full.Value α)
+theorem partialMapM_meaning {lets : LetEnv} (a : Backend.Alloy.Behavioral.Full.Value α)
     (f : α → Result Translation) (result : Translation)
     (ha : Value.Built a)
     (bodies : ∀ g x body, (g, x) ∈ a.cases → f x = .ok body → Partial.Built body)
     (h : partialMapM a f = .ok result) (part : Option (Option Bool)) :
-    (component result part).Holds s w τ e t ↔
-      ∃ x body, Value.Meaning s w τ e t a x ∧ f x = .ok body ∧
-        (component body part).Holds s w τ e t := by
+    (component result part).Holds s w τ e t lets ↔
+      ∃ x body, Value.Meaning s w τ e t a x lets ∧ f x = .ok body ∧
+        (component body part).Holds s w τ e t lets := by
   obtain ⟨choices, paired, rfl⟩ := partialMapM_cases a f result h
   have hc : Value.Built (Backend.Alloy.Behavioral.Full.Value.mk choices) := by
     intro g p hp
@@ -196,9 +196,9 @@ theorem partialMapM_meaning (a : Backend.Alloy.Behavioral.Full.Value α)
   · rintro ⟨x, p, ⟨g, hg, ht⟩, he, hp⟩
     exact ⟨p, ⟨g, (partial_cases_member f paired g p).mpr ⟨x, hg, he⟩, ht⟩, hp⟩
 
-theorem partialMapM_total (a : Backend.Alloy.Behavioral.Full.Value α)
+theorem partialMapM_total {lets : LetEnv} (a : Backend.Alloy.Behavioral.Full.Value α)
     (f : α → Result Translation) (result : Translation)
-    (h : partialMapM a f = .ok result) (hx : Value.Meaning s w τ e t a x) :
+    (h : partialMapM a f = .ok result) (hx : Value.Meaning s w τ e t a x lets) :
     ∃ body, f x = .ok body := by
   obtain ⟨choices, paired, shape⟩ := partialMapM_cases a f result h
   clear shape
@@ -217,19 +217,19 @@ theorem partialMapM_total (a : Backend.Alloy.Behavioral.Full.Value α)
   exact ⟨body.2, hb⟩
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
-theorem partialMapM_observation {A D : Nat → Type} {C U : Type}
+theorem partialMapM_observation {A D : Nat → Type} {C U : Type} {lets : LetEnv}
     {σ : Clafer.Behavioral.Trace C U} {O : Clafer.Behavioral.PartialObservation A D U}
     {ρ : Clafer.Behavioral.Environment U n} {source : Clafer.Behavioral.Formula A D n}
     (a : Backend.Alloy.Behavioral.Full.Value α) (f : α → Result Translation) (result : Translation)
     (ha : Value.Built a)
     (bodies : ∀ g x body, (g, x) ∈ a.cases → f x = .ok body → Partial.Built body)
     (h : partialMapM a f = .ok result)
-    (complete : source.Defined σ O ρ t → ∃ x, Value.Meaning s w τ e t a x)
-    (correct : ∀ x body, Value.Meaning s w τ e t a x → f x = .ok body →
-      FormulaObservation s w τ e t σ O ρ source body) :
-    FormulaObservation s w τ e t σ O ρ source result := by
+    (complete : source.Defined σ O ρ t → ∃ x, Value.Meaning s w τ e t a x lets)
+    (correct : ∀ x body, Value.Meaning s w τ e t a x lets → f x = .ok body →
+      FormulaObservation s w τ e t σ O ρ source body lets) :
+    FormulaObservation s w τ e t σ O ρ source result lets := by
   have choice (hd : source.Defined σ O ρ t) :
-      ∃ x body, Value.Meaning s w τ e t a x ∧ f x = .ok body := by
+      ∃ x body, Value.Meaning s w τ e t a x lets ∧ f x = .ok body := by
     obtain ⟨x, hx⟩ := complete hd
     obtain ⟨body, hb⟩ := partialMapM_total a f result h hx
     exact ⟨x, body, hx, hb⟩

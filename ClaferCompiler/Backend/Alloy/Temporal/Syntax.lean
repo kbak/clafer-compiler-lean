@@ -18,6 +18,7 @@ structure Schema where
 Standard List folds avoid generated partial recursive project helpers. -/
 inductive RelOp where
   | empty (arity : Arity) | sig (id : Nat) | field (id : Nat) | var (index : Nat)
+  | letVar (index : Nat)
   | integer (value : Int) | values (owner : Nat)
   | univ | iden | ints | union | inter | diff | product | join | transpose | prime
   deriving DecidableEq, BEq
@@ -30,6 +31,7 @@ def Rel.empty (x : Arity) : Rel := ⟨[.empty x]⟩
 def Rel.sig (x : Nat) : Rel := ⟨[.sig x]⟩
 def Rel.field (x : Nat) : Rel := ⟨[.field x]⟩
 def Rel.var (x : Nat) : Rel := ⟨[.var x]⟩
+def Rel.letVar (x : Nat) : Rel := ⟨[.letVar x]⟩
 def Rel.univ : Rel := ⟨[.univ]⟩
 def Rel.iden : Rel := ⟨[.iden]⟩
 def Rel.ints : Rel := ⟨[.ints]⟩
@@ -48,6 +50,7 @@ structure RelAlgebra (α : Type) where
   sig : Nat → α
   field : Nat → α
   var : Nat → α
+  letVar : Nat → α
   univ : α
   iden : α
   ints : α
@@ -67,6 +70,7 @@ def RelAlgebra.step (a : RelAlgebra α) (stack : Option (List α)) (op : RelOp) 
   | .sig x, some xs => some (a.sig x :: xs)
   | .field x, some xs => some (a.field x :: xs)
   | .var x, some xs => some (a.var x :: xs)
+  | .letVar x, some xs => some (a.letVar x :: xs)
   | .univ, some xs => some (a.univ :: xs)
   | .iden, some xs => some (a.iden :: xs)
   | .ints, some xs => some (a.ints :: xs)
@@ -145,7 +149,7 @@ inductive FormulaOp where
   | equal (a b : Rel) | subset (a b : Rel) | mult (m : Multiplicity) (r : Rel)
   | compare (op : Comparison) (a b : Integer)
   | unary (op : Unary) | binary (op : Binary)
-  | all (domain : Rel) | exists_ (domain : Rel)
+  | all (domain : Rel) | exists_ (domain : Rel) | let_ (value : Rel)
   deriving DecidableEq, BEq
 
 structure Formula where
@@ -162,6 +166,7 @@ def Formula.unary (op : Unary) (p : Formula) : Formula := ⟨p.code ++ [.unary o
 def Formula.binary (op : Binary) (p q : Formula) : Formula := ⟨p.code ++ q.code ++ [.binary op]⟩
 def Formula.all (r : Rel) (p : Formula) : Formula := ⟨p.code ++ [.all r]⟩
 def Formula.exists_ (r : Rel) (p : Formula) : Formula := ⟨p.code ++ [.exists_ r]⟩
+def Formula.let_ (r : Rel) (p : Formula) : Formula := ⟨p.code ++ [.let_ r]⟩
 
 structure FormulaAlgebra (α : Type) where
   truth : α
@@ -174,6 +179,7 @@ structure FormulaAlgebra (α : Type) where
   binary : Binary → α → α → α
   all : Rel → α → α
   exists_ : Rel → α → α
+  let_ : Rel → α → α
 
 def FormulaAlgebra.step (a : FormulaAlgebra α) (stack : Option (List α)) (op : FormulaOp) : Option (List α) :=
   match op, stack with
@@ -187,6 +193,7 @@ def FormulaAlgebra.step (a : FormulaAlgebra α) (stack : Option (List α)) (op :
   | .binary op, some (q :: p :: xs) => some (a.binary op p q :: xs)
   | .all r, some (p :: xs) => some (a.all r p :: xs)
   | .exists_ r, some (p :: xs) => some (a.exists_ r p :: xs)
+  | .let_ r, some (p :: xs) => some (a.let_ r p :: xs)
   | _, _ => none
 
 def Formula.fold (a : FormulaAlgebra α) (fallback : α) (p : Formula) : α :=
@@ -207,6 +214,7 @@ inductive Formula.Built : Formula → Prop where
   | binary (op : Binary) {p q : Formula} : Built p → Built q → Built (.binary op p q)
   | all (r : Rel) {p : Formula} : Built p → Built (.all r p)
   | exists_ (r : Rel) {p : Formula} : Built p → Built (.exists_ r p)
+  | let_ (r : Rel) {p : Formula} : Built p → Built (.let_ r p)
 
 -- [proof->req~compiler-alloy-temporal-target~1]
 theorem Formula.Built.stack {p : Formula} (hp : p.Built) (a : FormulaAlgebra α) :
@@ -231,6 +239,9 @@ theorem Formula.Built.stack {p : Formula} (hp : p.Built) (a : FormulaAlgebra α)
   | exists_ r _ ih =>
     obtain ⟨v, hv⟩ := ih
     exact ⟨a.exists_ r v, fun _ => by simp [Formula.exists_, List.foldl_append, hv, FormulaAlgebra.step]⟩
+  | let_ r _ ih =>
+    obtain ⟨v, hv⟩ := ih
+    exact ⟨a.let_ r v, fun _ => by simp [Formula.let_, List.foldl_append, hv, FormulaAlgebra.step]⟩
 
 theorem Formula.fold_unary (a : FormulaAlgebra α) (fallback : α) (op : Unary)
     (p : Formula) (hp : p.Built) :
@@ -244,6 +255,12 @@ theorem Formula.fold_binary (a : FormulaAlgebra α) (fallback : α) (op : Binary
   obtain ⟨v, hv⟩ := hp.stack a
   obtain ⟨w, hw⟩ := hq.stack a
   simp [Formula.fold, Formula.binary, List.foldl_append, hv, hw, FormulaAlgebra.step]
+
+theorem Formula.fold_let (a : FormulaAlgebra α) (fallback : α) (r : Rel)
+    (p : Formula) (hp : p.Built) :
+    (Formula.let_ r p).fold a fallback = a.let_ r (p.fold a fallback) := by
+  obtain ⟨v, hv⟩ := hp.stack a
+  simp [Formula.fold, Formula.let_, List.foldl_append, hv, FormulaAlgebra.step]
 
 /-- Alloy has no weak-until token. Keep its standard expansion in the AST. -/
 def Formula.weakUntil (p q : Formula) : Formula :=
@@ -270,12 +287,13 @@ structure Module where
   deriving DecidableEq, BEq
 
 -- [impl->req~compiler-alloy-temporal-target~1]
-def Rel.typeOf (s : Schema) (depth : Nat) (r : Rel) : Option Arity :=
+def Rel.typeOf (s : Schema) (depth : Nat) (r : Rel) (letDepth : Nat := 0) : Option Arity :=
   r.fold {
     empty := some
     sig := fun i => if i < s.declarations.signatures.length then some .unary else none
     field := fun i => if i < s.declarations.fields.length then some .binary else none
     var := fun i => if i < depth then some .unary else none
+    letVar := fun i => if i < letDepth then some .unary else none
     univ := some .unary, iden := some .binary, ints := some .unary
     integer := fun _ => some .unary
     values := fun i => if (s.declarations.signatures[i]?).any Alloy.Signature.scalar then some .binary else none
@@ -288,24 +306,25 @@ def Rel.typeOf (s : Schema) (depth : Nat) (r : Rel) : Option Arity :=
     transpose := fun a => if a == some .binary then some .binary else none
     prime := id } none
 
-def Integer.wellTyped (s : Schema) (d : Nat) (n : Integer) : Bool :=
+def Integer.wellTyped (s : Schema) (d : Nat) (n : Integer) (ld : Nat := 0) : Bool :=
   n.fold {
-    literal := fun _ => true, count := fun r => (r.typeOf s d).isSome
-    scalar := fun lo hi r => lo ≤ hi && r.typeOf s d == some .unary
+    literal := fun _ => true, count := fun r => (r.typeOf s d ld).isSome
+    scalar := fun lo hi r => lo ≤ hi && r.typeOf s d ld == some .unary
     add := (· && ·), subtract := (· && ·), multiply := (· && ·)
     divide := (· && ·), remainder := (· && ·) } false
 
-def Formula.wellTyped (s : Schema) (d : Nat) (p : Formula) : Bool :=
+def Formula.wellTyped (s : Schema) (d : Nat) (p : Formula) (ld : Nat := 0) : Bool :=
   p.fold {
     truth := fun _ => true, falsity := fun _ => true
-    equal := fun a b d => (sameArity (a.typeOf s d) (b.typeOf s d)).isSome
-    subset := fun a b d => (sameArity (a.typeOf s d) (b.typeOf s d)).isSome
-    mult := fun _ r d => (r.typeOf s d).isSome
-    compare := fun _ a b d => a.wellTyped s d && b.wellTyped s d
-    unary := fun _ p d => p d
-    binary := fun _ p q d => p d && q d
-    all := fun r p d => r.typeOf s d == some .unary && p (d + 1)
-    exists_ := fun r p d => r.typeOf s d == some .unary && p (d + 1) } (fun _ => false) d
+    equal := fun a b (d, ld) => (sameArity (a.typeOf s d ld) (b.typeOf s d ld)).isSome
+    subset := fun a b (d, ld) => (sameArity (a.typeOf s d ld) (b.typeOf s d ld)).isSome
+    mult := fun _ r (d, ld) => (r.typeOf s d ld).isSome
+    compare := fun _ a b (d, ld) => a.wellTyped s d ld && b.wellTyped s d ld
+    unary := fun _ p dl => p dl
+    binary := fun _ p q dl => p dl && q dl
+    all := fun r p (d, ld) => r.typeOf s d ld == some .unary && p (d + 1, ld)
+    exists_ := fun r p (d, ld) => r.typeOf s d ld == some .unary && p (d + 1, ld)
+    let_ := fun r p (d, ld) => r.typeOf s d ld == some .unary && p (d, ld + 1) } (fun _ => false) (d, ld)
 
 def Schema.wellFormed (s : Schema) : Bool :=
   s.declarations.wellFormed &&
@@ -315,11 +334,11 @@ def Schema.wellFormed (s : Schema) : Bool :=
     (!(s.mutableSignatures[i]?.getD false) || sig.parent.isNone))
 
 def Module.wellTyped (m : Module) : Bool :=
-  m.schema.wellFormed && m.facts.all (Formula.wellTyped m.schema 0) &&
+  m.schema.wellFormed && m.facts.all (fun f => Formula.wellTyped m.schema 0 f) &&
     m.command.body.wellTyped m.schema 0
 
 /-- Finite column capacities use trace-wide identity budgets, including Int. -/
-def Rel.columns (m : Module) (r : Rel) : List Nat :=
+def Rel.columns (m : Module) (r : Rel) (letCols : List (List Nat) := []) : List Nat :=
   let capacity := (m.command.scopes.map Scope.size).foldl (· + ·) 0 + 2 ^ m.command.bitwidth
   r.fold {
     empty := fun a => if a == .unary then [0] else [0, 0]
@@ -329,6 +348,7 @@ def Rel.columns (m : Module) (r : Rel) : List Nat :=
                    (m.command.scopes[f.target]?.map Scope.size).getD 0]
       | none => [0, 0]
     var := fun _ => [1]
+    letVar := fun i => letCols[i]?.getD [capacity]
     integer := fun _ => [1]
     values := fun i => [(m.command.scopes[i]?.map Scope.size).getD 0, 2 ^ m.command.bitwidth]
     ints := [2 ^ m.command.bitwidth], univ := [capacity], iden := [capacity, capacity]
@@ -353,12 +373,12 @@ def Rel.safe (m : Module) (r : Rel) : Bool := r.code.all fun op => match op with
   | _ => true
 
 -- [impl->req~compiler-alloy-temporal-target~1]
-def Integer.range (m : Module) (n : Integer) : Option IntRange :=
+def Integer.range (m : Module) (n : Integer) (letCols : List (List Nat) := []) : Option IntRange :=
   n.fold {
     literal := fun n => IntRange.checked m.command.bitwidth ⟨n, n⟩
     scalar := fun lo hi r => if r.safe m then IntRange.checked m.command.bitwidth ⟨lo, hi⟩ else none
     count := fun r => if r.safe m then IntRange.checked m.command.bitwidth
-      ⟨0, Int.ofNat ((r.columns m).foldl (· * ·) 1)⟩ else none
+      ⟨0, Int.ofNat ((r.columns m letCols).foldl (· * ·) 1)⟩ else none
     add := fun a b => do
       let a ← a; let b ← b
       IntRange.checked m.command.bitwidth ⟨a.lower + b.lower, a.upper + b.upper⟩
@@ -371,14 +391,15 @@ def Integer.range (m : Module) (n : Integer) : Option IntRange :=
     divide := quotientRange m.command.bitwidth
     remainder := quotientRange m.command.bitwidth } none
 
-def Formula.safe (m : Module) (p : Formula) : Bool :=
+def Formula.safe (m : Module) (p : Formula) (letCols : List (List Nat) := []) : Bool :=
   p.fold {
-    truth := true, falsity := true
-    equal := fun a b => a.safe m && b.safe m
-    subset := fun a b => a.safe m && b.safe m, mult := fun _ r => r.safe m
-    compare := fun _ a b => (a.range m).isSome && (b.range m).isSome
-    unary := fun _ p => p, binary := fun _ p q => p && q
-    all := fun r p => r.safe m && p, exists_ := fun r p => r.safe m && p } false
+    truth := fun _ => true, falsity := fun _ => true
+    equal := fun a b _ => a.safe m && b.safe m
+    subset := fun a b _ => a.safe m && b.safe m, mult := fun _ r _ => r.safe m
+    compare := fun _ a b cols => (a.range m cols).isSome && (b.range m cols).isSome
+    unary := fun _ p cols => p cols, binary := fun _ p q cols => p cols && q cols
+    all := fun r p cols => r.safe m && p cols, exists_ := fun r p cols => r.safe m && p cols
+    let_ := fun r p cols => r.safe m && p (r.columns m cols :: cols) } (fun _ => false) letCols
 
 def Rel.temporal (r : Rel) : Bool := r.code.contains .prime
 
@@ -389,7 +410,7 @@ def Integer.temporal (n : Integer) : Bool := n.code.any fun op => match op with
 def Formula.temporal (p : Formula) : Bool := p.code.any fun op => match op with
   | .truth | .falsity => false
   | .equal a b | .subset a b => a.temporal || b.temporal
-  | .mult _ r | .all r | .exists_ r => r.temporal
+  | .mult _ r | .all r | .exists_ r | .let_ r => r.temporal
   | .compare _ a b => a.temporal || b.temporal
   | .unary .neg => false
   | .unary _ => true
@@ -415,7 +436,7 @@ def Module.safeBounds (m : Module) : Bool :=
     | .one => if m.schema.mutableSignatures[i]?.getD false then 1 ≤ scope.size else scope.size == 1
     | .lone => m.schema.mutableSignatures[i]?.getD false || scope.size ≤ 1
     | .some => 1 ≤ scope.size) &&
-  m.facts.all (Formula.safe m) && m.command.body.safe m
+  m.facts.all (fun f => Formula.safe m f) && m.command.body.safe m
 
 structure CheckedModule where
   raw : Module

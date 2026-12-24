@@ -40,10 +40,10 @@ error and cannot certify an unvisited operand or a vacuous binder body. -/
 def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
   set := fun a Γ => by
     cases a with
-    | empty => exact .ok ⟨⟨0, ⟨0, 0⟩⟩, .empty⟩
+    | empty => exact .ok ⟨⟨0, ⟨0, 0⟩, 0⟩, .empty⟩
     | this => exact do
       let fits ← checkRange b (b.context).values
-      return ⟨b.context, .this fits.property⟩
+      return ⟨relaxed b.context, .this fits.property⟩
     | root => exact do
       let fits ← checkRange b (b.root).values
       return ⟨b.root, .root fits.property⟩
@@ -65,7 +65,7 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
     | diff a c => exact do
       let a ← next.set a Γ
       let c ← next.set c Γ
-      return ⟨a.val, .diff a.property c.property⟩
+      return ⟨relaxed a.val, .diff a.property c.property⟩
     | step s a => exact do
       let a ← next.set a Γ
       let allowed ← checkObservation (b.stepAllowed s)
@@ -83,13 +83,13 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
         return ⟨a.val, .set a.property fits.property⟩
     | literal i => exact do
         let fits ← checkRange b ⟨i, i⟩
-        return ⟨⟨1, ⟨i, i⟩⟩, .literal fits.property⟩
+        return ⟨⟨1, ⟨i, i⟩, 1⟩, .literal fits.property⟩
     | integer a => exact do
         let a ← next.integer a Γ
-        return ⟨⟨1, a.val⟩, .integer a.property⟩
+        return ⟨⟨1, a.val, 1⟩, .integer a.property⟩
     | extreme op a => exact do
         let a ← next.collection a Γ
-        return ⟨⟨min 1 a.val.budget, a.val.values⟩, .extreme a.property⟩
+        return ⟨⟨min 1 a.val.budget, a.val.values, min 1 a.val.minBudget⟩, .extreme a.property⟩
     | union a c => exact do
         let a ← next.collection a Γ
         let c ← next.collection c Γ
@@ -101,7 +101,7 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
     | diff a c => exact do
         let a ← next.collection a Γ
         let c ← next.collection c Γ
-        return ⟨a.val, .diff a.property c.property⟩
+        return ⟨relaxed a.val, .diff a.property c.property⟩
     | step s a => exact do
         let a ← next.collection a Γ
         let allowed ← checkObservation (b.stepAllowed s)
@@ -109,7 +109,7 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
         return ⟨b.steps s, .step a.property allowed.property fits.property⟩
     | ofType d a => exact do
         let a ← next.collection a Γ
-        return ⟨a.val, .ofType a.property⟩
+        return ⟨relaxed a.val, .ofType a.property⟩
     | ite c a d => exact do
         let c ← next.formula c Γ
         let a ← next.collection a Γ

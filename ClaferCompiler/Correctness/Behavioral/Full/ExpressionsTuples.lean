@@ -194,28 +194,47 @@ theorem assignment_injective {U : Type} (decode : Rel → U) (domain : List Rel)
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem context_extend {U : Type} {s : Schema} {w : Nat} {τ : Trace} {f : U → Atom}
     {A : Set U} {c : Expressions.Context n} {ρ : Clafer.Behavioral.Environment U n}
-    {e : Environment} (hc : Sets.ContextRows s w τ f A c ρ e)
+    {e : Environment} {t : Nat} {lets : LetEnv} {active : Fin n → Bool}
+    (hc : Sets.ContextRows s w τ f A c ρ e t lets active)
     (decode : Rel → U) (xs : Vector Rel arity) (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate)
     (terms : ∀ i : Fin arity, (xs[i]).Term)
-    (entries : ∀ (i : Fin arity) t, Mixed.Unary f {decode xs[i]} ((xs[i]).eval s w τ e t))
+    (entries : ∀ (i : Fin arity) u, Mixed.Unary f {decode xs[i]} ((xs[i]).eval s w τ e u lets))
     (inside : ∀ i : Fin arity, decode xs[i] ∈ A) :
     Sets.ContextRows s w τ f A (c.extend xs estimate)
-      (SemanticsBridge.Behavioral.Grouped.extend ρ arity (assignment decode xs)) e := by
-  refine ⟨hc.this_term, hc.this, hc.this_inside, ?_, ?_, ?_⟩
+      (SemanticsBridge.Behavioral.Grouped.extend ρ arity (assignment decode xs)) e
+      t lets (LetAnalysis.extendActive active arity) := by
+  refine ⟨hc.this_term, hc.this, hc.this_inside, ?_, ?_, ?_, ?_, hc.letRigid_ok⟩
   · intro i
     change (if h : i.val < arity then xs[i.val] else c.lexical.lookup ⟨i.val - arity, by omega⟩).Term
     split
     · exact terms ⟨i.val, ‹i.val < arity›⟩
     · exact hc.lookup_term _
-  · intro i t
+  · intro i hi
     unfold Expressions.Context.extend SemanticsBridge.Behavioral.Grouped.extend
     dsimp only
     split
-    · rename_i hi
-      have rev : (⟨arity - (i.val + 1), by omega⟩ : Fin arity) = (⟨i.val, hi⟩ : Fin arity).rev := rfl
+    · rename_i hlt
+      have rev : (⟨arity - (i.val + 1), by omega⟩ : Fin arity) = (⟨i.val, hlt⟩ : Fin arity).rev := rfl
       rw [rev, assignment_rev]
-      exact entries ⟨i.val, hi⟩ t
-    · exact hc.lookup _ t
+      exact entries ⟨i.val, hlt⟩ t
+    · rename_i hge
+      have ha : active ⟨i.val - arity, by omega⟩ = true := by
+        simpa [LetAnalysis.extendActive, hge] using hi
+      exact hc.lookup _ ha
+  · intro i hi hrig u
+    unfold Expressions.Context.extend SemanticsBridge.Behavioral.Grouped.extend
+    dsimp only
+    split
+    · rename_i hlt
+      have rev : (⟨arity - (i.val + 1), by omega⟩ : Fin arity) = (⟨i.val, hlt⟩ : Fin arity).rev := rfl
+      rw [rev, assignment_rev]
+      exact entries ⟨i.val, hlt⟩ u
+    · rename_i hge
+      have ha : active ⟨i.val - arity, by omega⟩ = true := by
+        simpa [LetAnalysis.extendActive, hge] using hi
+      have hr : c.varRigid[(⟨i.val - arity, by omega⟩ : Fin n)] = true := by
+        simpa [Expressions.Context.extend, hge] using hrig
+      exact hc.lookup_rigid _ ha hr u
   · intro i
     unfold SemanticsBridge.Behavioral.Grouped.extend
     dsimp only
@@ -287,7 +306,7 @@ theorem count_eval {U : Type} (q : IR.Behavioral.Grouped.Count) (S : Set U)
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- The actual generated one/lone circuit agrees with source grouped counting
 once its emitted body formulas agree on the represented tuple assignments. -/
-theorem countTruth_assignments {U : Type} (decode : Rel → U) (domain : List Rel)
+theorem countTruth_assignments {U : Type} {lets : LetEnv} (decode : Rel → U) (domain : List Rel)
     (distinct : domain.Nodup) (injective : Set.InjOn decode {r | r ∈ domain}) (S : Set U)
     (represented : ∀ x, x ∈ S ↔ ∃ r ∈ domain, decode r = x)
     (disjoint : Bool) (arity : Nat) (q : IR.Behavioral.Grouped.Count)
@@ -295,8 +314,8 @@ theorem countTruth_assignments {U : Type} (decode : Rel → U) (domain : List Re
     (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat)
     (built : ∀ xs ∈ Expressions.tuples domain disjoint arity, (body xs).Built)
     (agree : ∀ xs ∈ Expressions.tuples domain disjoint arity,
-      (body xs).Holds s w τ e t ↔ P (assignment decode xs)) :
-    (Expressions.countTruth q ((Expressions.tuples domain disjoint arity).map body)).Holds s w τ e t ↔
+      (body xs).Holds s w τ e t lets ↔ P (assignment decode xs)) :
+    (Expressions.countTruth q ((Expressions.tuples domain disjoint arity).map body)).Holds s w τ e t lets ↔
       (SemanticsBridge.Behavioral.Grouped.count q).eval
         (SemanticsBridge.Behavioral.Grouped.assignments arity disjoint S) P := by
   classical
@@ -307,7 +326,7 @@ theorem countTruth_assignments {U : Type} (decode : Rel → U) (domain : List Re
     intro p hp
     obtain ⟨xs, hx, rfl⟩ := List.mem_map.mp hp
     exact built xs hx), count_eval q _ finite P]
-  have count : trueCount s w τ e t ((Expressions.tuples domain disjoint arity).map body) =
+  have count : trueCount s w τ e t ((Expressions.tuples domain disjoint arity).map body) lets =
       {a | a ∈ SemanticsBridge.Behavioral.Grouped.assignments arity disjoint S ∧ P a}.ncard := by
     unfold trueCount
     rw [List.countP_map, ← countP_assignments decode domain distinct injective S represented disjoint arity P]
@@ -317,22 +336,22 @@ theorem countTruth_assignments {U : Type} (decode : Rel → U) (domain : List Re
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- The actual alias selection procedure supplies the distinct assignment
 representation consumed by the generated grouped counting circuit. -/
-theorem selected_count {U : Type} (fallback : U) {s : Schema} {w : Nat} {τ : Trace}
+theorem selected_count {U : Type} {lets : LetEnv} (fallback : U) {s : Schema} {w : Nat} {τ : Trace}
     {e : Environment} {t : Nat} {f : U → Atom} {S : Set U} {aliases chosen : List Rel}
     {domain : Rel} {budget : Nat} (hf : Function.Injective f)
-    (rows : Mixed.Unary f S (domain.eval s w τ e t))
+    (rows : Mixed.Unary f S (domain.eval s w τ e t lets))
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ x ∈ S, ∃ entry ∈ aliases, Mixed.Unary f {x} (entry.eval s w τ e t))
+    (cover : ∀ x ∈ S, ∃ entry ∈ aliases, Mixed.Unary f {x} (entry.eval s w τ e t lets))
     (bound : S.ncard ≤ budget)
-    (selected : Value.Meaning s w τ e t (Value.selections aliases domain budget) chosen) :
+    (selected : Value.Meaning s w τ e t (Value.selections aliases domain budget) chosen lets) :
     ∃ decode : Rel → U,
-      (∀ entry ∈ chosen, entry.Term ∧ Mixed.Unary f {decode entry} (entry.eval s w τ e t)) ∧
+      (∀ entry ∈ chosen, entry.Term ∧ Mixed.Unary f {decode entry} (entry.eval s w τ e t lets)) ∧
       ∀ (disjoint : Bool) (arity : Nat) (q : IR.Behavioral.Grouped.Count)
         (body : Vector Rel arity → Formula) (P : (Fin arity → U) → Prop),
         (∀ xs ∈ Expressions.tuples chosen disjoint arity, (body xs).Built) →
         (∀ xs ∈ Expressions.tuples chosen disjoint arity,
-          (body xs).Holds s w τ e t ↔ P (assignment decode xs)) →
-        ((Expressions.countTruth q ((Expressions.tuples chosen disjoint arity).map body)).Holds s w τ e t ↔
+          (body xs).Holds s w τ e t lets ↔ P (assignment decode xs)) →
+        ((Expressions.countTruth q ((Expressions.tuples chosen disjoint arity).map body)).Holds s w τ e t lets ↔
           (SemanticsBridge.Behavioral.Grouped.count q).eval
             (SemanticsBridge.Behavioral.Grouped.assignments arity disjoint S) P) := by
   obtain ⟨decode, heads, distinct, members⟩ := Selection.source_heads fallback hf rows terms cover bound selected

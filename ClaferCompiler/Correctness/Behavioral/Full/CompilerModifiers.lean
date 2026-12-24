@@ -125,7 +125,7 @@ theorem modifier_item_source (rep : TraceRep v source target) (b : Bounds) (fuel
     (success : attached v b fuel (placement v item.1) item.2 = .ok result) :
     result.Holds (schema v) b.bitwidth target.unfold [] 0 ↔ SourceModifierItem v p source item := by
   rw [rep.placement_attached b fuel capacity shape (Expressions.lowerAt_preserves model fuel fuel)
-    facts item.1 ordinary item.2 result success]
+    facts (fun _ _ _ _ h => h) item.1 ordinary item.2 result success]
   apply Iff.symm
   apply ModifierPlacement.sourceItem v p source primitive shape item.1 ordinary item.2
   intro all t z

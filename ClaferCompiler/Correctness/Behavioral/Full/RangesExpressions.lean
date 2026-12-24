@@ -65,7 +65,7 @@ mutual
     | ofType body =>
       obtain ⟨T, ht, eq⟩ := Option.map_eq_some_iff.mp value
       subst S
-      exact (collection_bound hb hρ body ht).subset (fun _ hx => hx.1)
+      exact (collection_bound hb hρ body ht).subset_relaxed (fun _ hx => hx.1)
     | ite _ yes no =>
       rw [collection_ite] at value
       rcases conditional_choice value with yesValue | noValue
