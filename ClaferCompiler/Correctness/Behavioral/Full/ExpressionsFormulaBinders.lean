@@ -42,7 +42,14 @@ theorem letBind {A D : Nat → Type} {C U : Type}
       (Backend.Alloy.Behavioral.Partial.letBind value target) lets := by
   have hlet := FormulaObservation.letSet source body
   refine ⟨Partial.letBind_built value body.built, ?_, ?_, ?_, ?_⟩
-  · exact (Encoding.holds_let body.built.defined).trans hlet.defined
+  · change (if Backend.Alloy.Behavioral.Partial.knownTrue target.defined then
+        Backend.Alloy.Temporal.Formula.truth
+      else Backend.Alloy.Temporal.Formula.let_ value target.defined).Holds s w τ e t lets ↔ _
+    split
+    · rename_i hkt
+      exact ⟨fun _ => hlet.defined.mp (Partial.knownTrue_sound body.built.defined hkt e _ t),
+        fun _ => True.intro⟩
+    · exact (Encoding.holds_let body.built.defined).trans hlet.defined
   · intro hd; exact (Encoding.holds_let body.built.truth.raw).trans (hlet.raw hd)
   · intro hd; exact (Encoding.holds_let body.built.truth.positive).trans (hlet.positive hd)
   · intro hd; exact (Encoding.holds_let body.built.truth.negative).trans (hlet.negative hd)
@@ -64,7 +71,14 @@ theorem singletonCapture {A D : Nat → Type} {C U : Type}
     rw [Mixed.exists_unary hp rows]
     simp only [Set.mem_singleton_iff, exists_eq_left]
   refine ⟨Partial.singletonCapture_built domain body.built, ?_, ?_, ?_, ?_⟩
-  · exact (hex _ body.built.defined).trans hlet.defined
+  · change (if Backend.Alloy.Behavioral.Partial.knownTrue target.defined then
+        Backend.Alloy.Temporal.Formula.truth
+      else Backend.Alloy.Temporal.Formula.exists_ domain target.defined).Holds s w τ e t lets ↔ _
+    split
+    · rename_i hkt
+      exact ⟨fun _ => hlet.defined.mp (Partial.knownTrue_sound body.built.defined hkt (f x :: e) lets t),
+        fun _ => True.intro⟩
+    · exact (hex _ body.built.defined).trans hlet.defined
   · intro hd; exact (hex _ body.built.truth.raw).trans (hlet.raw hd)
   · intro hd; exact (hex _ body.built.truth.positive).trans (hlet.positive hd)
   · intro hd; exact (hex _ body.built.truth.negative).trans (hlet.negative hd)
@@ -96,12 +110,14 @@ theorem formula_quantStep (model : ModelRows v b s τ σ labels)
     vars.push_rigid fun _ _ h => by
       simp only [LetAnalysis.varUsedFormula, Bool.or_eq_false_iff] at h
       exact h.2
+  let elemHead := Backend.Alloy.Behavioral.Full.LetAnalysis.collectionHeadDecl v c.varElem c.liveOwner d
+  let elemSingle := some elemHead
   change (do
     let estimate ← collectionEstimate b fuel c d
     let domain ← next.collection c d
     partialMapM domain fun relation => do
-      let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate)) a
-      let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate)) a
+      let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
+      let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
       pure (Backend.Alloy.Behavioral.Partial.quantify q relation .truth one two)) = .ok result at success
   cases he : collectionEstimate b fuel c d with
   | error error => rw [he] at success; contradiction
@@ -114,8 +130,8 @@ theorem formula_quantStep (model : ModelRows v b s τ σ labels)
       rw [he, hd] at success
       have observed := ih.collection hc d domain estimate domainBound varsDomain hd
       let compileBody := fun relation => do
-        let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate)) a
-        let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate)) a
+        let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
+        let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
         pure (Backend.Alloy.Behavioral.Partial.quantify q relation .truth one two)
       change partialMapM domain compileBody = .ok result at success
       refine partialMapM_observation domain compileBody result observed.built ?_ success ?_ ?_
@@ -130,10 +146,10 @@ theorem formula_quantStep (model : ModelRows v b s τ σ labels)
         obtain ⟨S, hS, term, rows⟩ := observed.sound relation hrel
         have semantic := Ranges.collection_bound model.ranges hc.ranges domainBound hS
         have inside := collection_inside model hc domainBound hS
-        cases ho : next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate)) a with
+        cases ho : next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a with
         | error error => unfold compileBody at hbody; rw [ho] at hbody; contradiction
         | ok one =>
-          cases ht : next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate)) a with
+          cases ht : next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a with
           | error error => unfold compileBody at hbody; rw [ho, ht] at hbody; contradiction
           | ok two =>
             unfold compileBody at hbody
@@ -141,24 +157,30 @@ theorem formula_quantStep (model : ModelRows v b s τ σ labels)
             have same := Except.ok.inj hbody
             subst body
             have hvarsOne : LetAnalysis.VarsOkFormula (Fin.cases true active)
-                (fun i => (((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate)).varRigid[i])) a := by
+                (fun i => (((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead).varRigid[i])) a := by
               simpa only [Context.push, Context.shift, LexicalRows.pushBool_fun] using varsBody
             have hvarsTwo : LetAnalysis.VarsOkFormula (Fin.cases true active)
-                (fun i => (((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate)).varRigid[i])) a := by
+                (fun i => (((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead).varRigid[i])) a := by
               simpa only [Context.push, Context.shift, LexicalRows.pushBool_fun] using varsBody
             apply FormulaObservation.quantify q (completionAtom labels).injective term rows hS
               (built.formula _ a one ho) (built.formula _ a two ht)
             · intro x hx
-              have context := (hc.shift [completionAtom labels x]).push (.var 0)
+              have hhead : ∀ d' : Fin k, elemHead = some d'.val → x ∈ (σ.raw (Sets.model v) t).head d' :=
+                fun d' hd' => LetAnalysis.collectionHeadDecl_sound model.structural hc.varElem_ok hc.liveOwner_ok d hS d' hd' hx
+              have context := (hc.shift [completionAtom labels x]).pushWith (.var 0)
                 (Expression.Ranges.singleton estimate) {x} (.var 0)
                 (fun _ => Mixed.unary_singleton x) (Set.singleton_subset_iff.mpr (inside hx))
-                (semantic.singleton_member hx)
+                (semantic.singleton_member hx) elemSingle (LetAnalysis.singletonSpec_of_headDecl hhead)
+                elemHead (fun d' hd' y hy => (Set.mem_singleton_iff.mp hy) ▸ hhead d' hd')
               exact ih.formula context a one bodyBound hvarsOne ho
             · intro x hx y hy
-              have context := (hc.shift [completionAtom labels y, completionAtom labels x]).push (.var 0)
+              have hhead : ∀ d' : Fin k, elemHead = some d'.val → y ∈ (σ.raw (Sets.model v) t).head d' :=
+                fun d' hd' => LetAnalysis.collectionHeadDecl_sound model.structural hc.varElem_ok hc.liveOwner_ok d hS d' hd' hy
+              have context := (hc.shift [completionAtom labels y, completionAtom labels x]).pushWith (.var 0)
                 (Expression.Ranges.singleton estimate) {y} (.var 0)
                 (fun _ => Mixed.unary_singleton y) (Set.singleton_subset_iff.mpr (inside hy))
-                (semantic.singleton_member hy)
+                (semantic.singleton_member hy) elemSingle (LetAnalysis.singletonSpec_of_headDecl hhead)
+                elemHead (fun d' hd' z hz => (Set.mem_singleton_iff.mp hz) ▸ hhead d' hd')
               exact ih.formula context a two bodyBound hvarsTwo ht
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
@@ -189,24 +211,24 @@ theorem formula_letStep (model : ModelRows v b s τ σ labels)
     | error error => simp [lowerStep, he, hd, bind, Except.bind] at success
     | ok domain =>
       have observed := ih.collection hc d domain estimate domainBound varsDomain hd
-      let single := (estimate.minBudget == 1 && estimate.budget == 1) ||
-        ((Backend.Alloy.Behavioral.Full.LetAnalysis.singletonAt v fuel).collection c.estimates c.liveOwner d).isSome
-      let underTemporal := (Backend.Alloy.Behavioral.Full.LetAnalysis.varUsedAt k fuel).formula false 0 a
+      let elemHead := Backend.Alloy.Behavioral.Full.LetAnalysis.collectionHeadDecl v c.varElem c.liveOwner d
+      let singleRaw := Backend.Alloy.Behavioral.Full.LetAnalysis.singletonRaw v fuel
+        c.estimates c.varSingle c.liveOwner d estimate
       let compileBody : Rel → Result Translation := fun relation =>
         if Backend.Alloy.Behavioral.Full.LetAnalysis.isRigid k c.letRigid relation then do
-          let body ← next.formula (c.enterLet estimate true) a
+          let body ← next.formula (c.enterLet estimate true singleRaw elemHead) a
           pure (Backend.Alloy.Behavioral.Partial.letBind relation body)
-        else if !underTemporal then do
-          let body ← next.formula (c.enterLet estimate false) a
+        else if !(Backend.Alloy.Behavioral.Full.LetAnalysis.varUsedAt k fuel).formula false 0 a then do
+          let body ← next.formula (c.enterLet estimate false singleRaw elemHead) a
           pure (Backend.Alloy.Behavioral.Partial.letBind relation body)
-        else if single then do
-          let body ← next.formula ((c.shift 1).push (.var 0) estimate) a
+        else if singleRaw.isSome then do
+          let body ← next.formula ((c.shift 1).push (.var 0) estimate true singleRaw elemHead) a
           pure (Backend.Alloy.Behavioral.Partial.singletonCapture relation body)
         else
           partialMapM (Backend.Alloy.Behavioral.Full.Value.capture (c.captureAliases estimate.values) relation estimate.budget)
-            fun frozen => next.formula (c.push frozen estimate) a
+            fun frozen => next.formula (c.push frozen estimate true none elemHead) a
       have hrun : partialMapM domain compileBody = .ok result := by
-        simpa only [lowerStep, he, hd, bind, Except.bind, single, underTemporal, compileBody] using success
+        simpa only [lowerStep, he, hd, bind, Except.bind, elemHead, singleRaw, compileBody] using success
       refine partialMapM_observation domain compileBody result observed.built ?_ hrun ?_ ?_
       · intro _ relation body _ hb
         unfold compileBody at hb
@@ -220,7 +242,7 @@ theorem formula_letStep (model : ModelRows v b s τ σ labels)
             · exact (SyntaxBuilt.bind (built.formula _ a) (fun b' hb' =>
                 SyntaxBuilt.pure (Partial.singletonCapture_built relation hb'))) body hb
             · exact SyntaxBuilt.partialMapM _ _ (Value.capture_built _ _ _)
-                (fun frozen => built.formula (c.push frozen estimate) a) body hb
+                (fun frozen => built.formula (c.push frozen estimate true none elemHead) a) body hb
       · intro defined
         obtain ⟨S, hs, _⟩ := defined
         exact observed.complete S hs
@@ -228,10 +250,39 @@ theorem formula_letStep (model : ModelRows v b s τ σ labels)
         obtain ⟨S, hS, term, rows⟩ := observed.sound relation hrel
         have semantic := Ranges.collection_bound model.ranges hc.ranges domainBound hS
         have inside := collection_inside model hc domainBound hS
+        have helemHead : ∀ d' : Fin k, elemHead = some d'.val → ∀ x ∈ S, x ∈ (σ.raw (Sets.model v) t).head d' :=
+          fun d' hd' _ hx => LetAnalysis.collectionHeadDecl_sound model.structural hc.varElem_ok hc.liveOwner_ok d hS d' hd' hx
+        have hsingleRaw : ∀ od,
+            Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k singleRaw = some od →
+              LetAnalysis.SingletonSpec v σ t S od := by
+          intro od hod
+          dsimp only [singleRaw, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonRaw] at hod
+          cases hs : (Backend.Alloy.Behavioral.Full.LetAnalysis.singletonAt v fuel).collection
+              c.estimates c.varSingle c.liveOwner d with
+          | some od' =>
+            simp only [hs, LetAnalysis.singletonDeclOf_toRaw, Option.some.injEq] at hod
+            subst hod
+            exact (LetAnalysis.singletonAt_sound model.structural fuel).2
+              d hc.ranges.lookup hc.varSingle_ok hc.liveOwner_ok hS hs
+          | none =>
+            simp only [hs] at hod
+            split at hod
+            · rename_i hcard
+              simp only [Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf,
+                Option.some.injEq] at hod
+              subst od
+              simp only [Bool.and_eq_true, beq_iff_eq] at hcard
+              have hncard : S.ncard = 1 := by
+                have := semantic.lower
+                have := semantic.card
+                omega
+              obtain ⟨x, hx⟩ := Set.ncard_eq_one.mp hncard
+              exact ⟨x, hx, fun _ h' => by cases h'⟩
+            · simp [Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf] at hod
         unfold compileBody at hbody
         split at hbody
         · rename_i hrigid
-          cases hbf : next.formula (c.enterLet estimate true) a with
+          cases hbf : next.formula (c.enterLet estimate true singleRaw elemHead) a with
           | error err => simp [hbf, bind, Except.bind] at hbody
           | ok bodyRes =>
             have beq : Backend.Alloy.Behavioral.Partial.letBind relation bodyRes = body := by
@@ -239,24 +290,26 @@ theorem formula_letStep (model : ModelRows v b s τ σ labels)
             subst body
             have hstable := LetAnalysis.isRigid_sound (s := s) (w := b.width) (e := e)
               model.staticSigs model.staticParent hc.context.letRigid_ok term hrigid
-            have context := hc.enterLet relation estimate true S rows (fun _ => hstable) inside semantic
+            have context := hc.enterLet relation estimate true S rows (fun _ => hstable)
+              inside semantic singleRaw hsingleRaw elemHead helemHead
             have hvars : LetAnalysis.VarsOkFormula (Fin.cases true active)
-                (fun i => (c.enterLet estimate true).varRigid[i]) a := by
+                (fun i => (c.enterLet estimate true singleRaw elemHead).varRigid[i]) a := by
               simpa only [Context.enterLet, LexicalRows.pushBool_fun] using varsBodyRigid
             exact FormulaObservation.letBind hS (ih.formula context a bodyRes bodyBound hvars hbf)
         · split at hbody
           · rename_i hnotTemp
-            cases hbf : next.formula (c.enterLet estimate false) a with
+            cases hbf : next.formula (c.enterLet estimate false singleRaw elemHead) a with
             | error err => simp [hbf, bind, Except.bind] at hbody
             | ok bodyRes =>
               have beq : Backend.Alloy.Behavioral.Partial.letBind relation bodyRes = body := by
                 simpa [hbf, bind, Except.bind, pure, Except.pure] using hbody
               subst body
               have hnot : LetAnalysis.varUsedFormula false 0 a = false :=
-                (LetAnalysis.varUsedAt_sound k fuel).2.2.2.2.2.2 false 0 a (by simpa [underTemporal] using hnotTemp)
-              have context := hc.enterLet relation estimate false S rows (fun h => by cases h) inside semantic
+                (LetAnalysis.varUsedAt_sound k fuel).2.2.2.2.2.2 false 0 a (by simpa using hnotTemp)
+              have context := hc.enterLet relation estimate false S rows (fun h => by cases h)
+                inside semantic singleRaw hsingleRaw elemHead helemHead
               have hvars : LetAnalysis.VarsOkFormula (Fin.cases true active)
-                  (fun i => (c.enterLet estimate false).varRigid[i]) a := by
+                  (fun i => (c.enterLet estimate false singleRaw elemHead).varRigid[i]) a := by
                 simpa only [Context.enterLet, LexicalRows.pushBool_fun] using
                   (vars.push_nonRigid hnot fun _ _ h => by
                     simp only [LetAnalysis.varUsedFormula,
@@ -265,37 +318,33 @@ theorem formula_letStep (model : ModelRows v b s τ σ labels)
               exact FormulaObservation.letBind hS (ih.formula context a bodyRes bodyBound hvars hbf)
           · split at hbody
             · rename_i hsingle
-              cases hbf : next.formula ((c.shift 1).push (.var 0) estimate) a with
+              cases hbf : next.formula ((c.shift 1).push (.var 0) estimate true singleRaw elemHead) a with
               | error err => simp [hbf, bind, Except.bind] at hbody
               | ok bodyRes =>
                 have beq : Backend.Alloy.Behavioral.Partial.singletonCapture relation bodyRes = body := by
                   simpa [hbf, bind, Except.bind, pure, Except.pure] using hbody
                 subst body
-                have hexists : ∃ x, S = {x} := by
-                  simp only [single, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hsingle
-                  rcases hsingle with ⟨hlo, hhi⟩ | hdecl
-                  · have hncard : S.ncard = 1 := by
-                      have := semantic.lower
-                      have := semantic.card
-                      omega
-                    exact Set.ncard_eq_one.mp hncard
-                  · obtain ⟨od, hod⟩ := Option.isSome_iff_exists.mp hdecl
-                    obtain ⟨x, hx, _⟩ := (LetAnalysis.singletonAt_sound model.structural fuel).2
-                      d hc.ranges.lookup hc.liveOwner_ok hS hod
-                    exact ⟨x, hx⟩
-                obtain ⟨x, hSx⟩ := hexists
+                have hsome : ∃ od, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k singleRaw = some od := by
+                  obtain ⟨raw, hraw⟩ := Option.isSome_iff_exists.mp hsingle
+                  cases raw with
+                  | none => exact ⟨none, by simp [hraw, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf]⟩
+                  | some id => exact ⟨if h : id < k then some ⟨id, h⟩ else none,
+                      by simp [hraw, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf]⟩
+                obtain ⟨od, hod⟩ := hsome
+                obtain ⟨x, hSx, _⟩ := hsingleRaw od hod
                 subst S
-                have context := (hc.shift [completionAtom labels x]).push (.var 0) estimate {x}
-                  (.var 0) (fun _ => Mixed.unary_singleton x) inside semantic
+                have context := (hc.shift [completionAtom labels x]).pushWith (.var 0) estimate {x}
+                  (.var 0) (fun _ => Mixed.unary_singleton x) inside semantic singleRaw hsingleRaw
+                  elemHead helemHead
                 have hvars : LetAnalysis.VarsOkFormula (Fin.cases true active)
-                    (fun i => ((c.shift 1).push (.var 0) estimate).varRigid[i]) a := by
+                    (fun i => ((c.shift 1).push (.var 0) estimate true singleRaw elemHead).varRigid[i]) a := by
                   simpa only [Context.push, Context.shift, LexicalRows.pushBool_fun] using varsBodyRigid
                 exact FormulaObservation.singletonCapture rows hS
                   (ih.formula context a bodyRes bodyBound hvars hbf)
             · have aliases : ∀ entry ∈ c.captureAliases estimate.values, Stable s b.width τ e entry lets :=
                 fun entry he => hc.aliases entry (List.mem_filter.mp he).1
               refine partialMapM_observation _ _ body (Value.capture_built _ _ _)
-                (fun _ frozen result _ hr => built.formula (c.push frozen estimate) a result hr) hbody ?_ ?_
+                (fun _ frozen result _ hr => built.formula (c.push frozen estimate true none elemHead) a result hr) hbody ?_ ?_
               · intro _
                 obtain ⟨frozen, hcap, _⟩ := source_capture_complete (completionAtom labels).injective rows
                   (fun entry he => (aliases entry he).term)
@@ -306,9 +355,10 @@ theorem formula_letStep (model : ModelRows v b s τ σ labels)
               · intro frozen result hcap hr
                 have stable := capture_stable aliases hcap
                 have frozenRows := source_capture_frozen rows aliases hcap
-                have context := hc.push frozen estimate S stable.term frozenRows inside semantic
+                have context := hc.pushWith frozen estimate S stable.term frozenRows inside semantic
+                  none (fun _ h => by cases h) elemHead helemHead
                 have hvars : LetAnalysis.VarsOkFormula (Fin.cases true active)
-                    (fun i => (c.push frozen estimate).varRigid[i]) a := by
+                    (fun i => (c.push frozen estimate true none elemHead).varRigid[i]) a := by
                   simpa only [Context.push, LexicalRows.pushBool_fun] using varsBodyRigid
                 exact FormulaObservation.letSet hS (ih.formula context a result bodyBound hvars hr)
 

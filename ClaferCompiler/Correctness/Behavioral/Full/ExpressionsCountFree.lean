@@ -458,18 +458,17 @@ theorem lowerStep_formula (c : Expressions.Context n) (a : IR.Behavioral.Express
     apply bind_any (Q := PartialPure)
     intro estimate
     apply bind (Q := PartialPure) (ih.collection c domain)
-    intro domain hd
+    intro domainVal hd
     apply partialMapM _ _ hd
     intro relation
     split
     · exact bind (ih.formula _ body) (fun b hb => pure (partial_letBind relation hb))
     · split
       · exact bind (ih.formula _ body) (fun b hb => pure (partial_letBind relation hb))
-      · split
-        · exact bind (ih.formula _ body) (fun b hb => pure (partial_singletonCapture relation hb))
-        · apply partialMapM _ _ (ValuePure.capture _ _ _)
-          intro frozen
-          exact ih.formula _ body
+      · split_ifs
+        all_goals first
+          | exact bind (ih.formula _ body) (fun b hb => pure (partial_singletonCapture relation hb))
+          | (apply partialMapM _ _ (ValuePure.capture _ _ _); intro frozen; exact ih.formula _ body)
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 theorem lowerStep : PassPure (Expressions.lowerStep v b fuel next) :=

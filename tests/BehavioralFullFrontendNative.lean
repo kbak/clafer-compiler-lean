@@ -75,9 +75,8 @@ def equation (change : Bool) : Except String Temporal.Module := do
 /-- A mandatory scalar child uses the guaranteed-singleton `exists_` capture
 fast path across temporal operators, preserving exact equality of the captured
 value against the next state. -/
-def singletonLet (change : Bool) : Except String Temporal.Module := do
-  let parsed ← BehavioralFull.parsed
-    "Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n"
+def singletonLetWith (source : String) (change : Bool) : Except String Temporal.Module := do
+  let parsed ← BehavioralFull.parsed source
   let model := parsed.elaborated.model
   let v := model.structural
   let car ← declaration parsed "Car"
@@ -92,6 +91,9 @@ def singletonLet (change : Bool) : Except String Temporal.Module := do
     .unary .after (.unary .always (scalar (if change then 1 else 0)))]
   return { out.module.raw with facts := out.module.raw.facts ++ [pins] }
 
+def singletonLet (change : Bool) : Except String Temporal.Module :=
+  singletonLetWith "Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n" change
+
 -- [utest->req~compiler-full-behavioral-correctness~1]
 -- [utest->req~compiler-behavioral-property-commands~1]
 -- [utest->req~compiler-behavioral-elaboration~1]
@@ -101,6 +103,10 @@ def cases : Except String (List (String × Bool × Temporal.Module)) := do
   let inheritedFinal := "abstract Parent\n  final flag ?\np : Parent ?\n"
   let optionalLet := "P\n  flag ?\n  [initially (let x = flag in X (no x))]\n"
   let dyingOwnerLet := "Car ?\n  speed\n  [X (let s = speed in X (no s))]\n"
+  let chainedLet := "Car\n  speed -> int\n  [let x = speed in let y = x.dref in X (speed.dref = y)]\n"
+  let quantSingletonLet := "Car 1..2\n  speed -> int\n[all c : Car | let s = c.speed.dref in X (c.speed.dref = s)]\n"
+  let alwaysRootLet := "Car\n  speed -> int\n[G (let s = Car.speed.dref in X (Car.speed.dref = s))]\n"
+  let staticFinalInt := "final Car\n  final speed -> int\n"
   let present := [true, true]
   let absent := [false, false]
   let missing := [true, false]
@@ -121,6 +127,14 @@ def cases : Except String (List (String × Bool × Temporal.Module)) := do
     ("full-frontend-equation-later-change", false, ← equation true),
     ("full-frontend-singleton-let-stable", true, ← singletonLet false),
     ("full-frontend-singleton-let-changed", false, ← singletonLet true),
+    ("full-frontend-chained-let-stable", true, ← singletonLetWith chainedLet false),
+    ("full-frontend-chained-let-changed", false, ← singletonLetWith chainedLet true),
+    ("full-frontend-quant-singleton-let-stable", true, ← singletonLetWith quantSingletonLet false),
+    ("full-frontend-quant-singleton-let-changed", false, ← singletonLetWith quantSingletonLet true),
+    ("full-frontend-always-root-singleton-let-stable", true, ← singletonLetWith alwaysRootLet false),
+    ("full-frontend-always-root-singleton-let-changed", false, ← singletonLetWith alwaysRootLet true),
+    ("full-frontend-static-final-int-stable", true, ← singletonLetWith staticFinalInt false),
+    ("full-frontend-static-final-int-changed", false, ← singletonLetWith staticFinalInt true),
     ("full-frontend-optional-let-absent-initial", true,
       ← BehavioralFullTemporal.pinned optionalLet ["P", "flag"] [[true, false], [true, true]]),
     ("full-frontend-optional-let-present-initial", false,

@@ -10,39 +10,58 @@ open IR.Behavioral
 
 abbrev Result (α : Type) := Except IR.Structural.Diagnostic α
 
-def pushBool (v : Vector Bool n) (x : Bool) : Vector Bool (n + 1) :=
+def pushVec (v : Vector α n) (x : α) : Vector α (n + 1) :=
   Vector.ofFn fun i => if h : i.val = 0 then x else v[(⟨i.val - 1, by omega⟩ : Fin n)]
+
+abbrev pushBool (v : Vector Bool n) (x : Bool) : Vector Bool (n + 1) :=
+  pushVec v x
 
 structure Context (n : Nat) where
   lexical : Behavioral.Context n
   estimates : Expression.Ranges.Context n
   varRigid : Vector Bool n := Vector.replicate n true
+  varSingle : Vector (Option (Option Nat)) n := Vector.replicate n none
+  varElem : Vector (Option Nat) n := Vector.replicate n none
   letRigid : List Bool := []
   liveOwner : Option Nat := none
 
 def Context.push (c : Context n) (r : Temporal.Rel) (estimate : Expression.Ranges.CollectionEstimate)
-    (rigid : Bool := true) : Context (n + 1) :=
+    (rigid : Bool := true) (single : Option (Option Nat) := none)
+    (elem : Option Nat := none) : Context (n + 1) :=
   { lexical := c.lexical.push r
     estimates := Expression.Ranges.push c.estimates estimate
     varRigid := pushBool c.varRigid rigid
+    varSingle := pushVec c.varSingle single
+    varElem := pushVec c.varElem elem
     letRigid := c.letRigid
     liveOwner := c.liveOwner }
 
 def Context.enterLet (c : Context n) (estimate : Expression.Ranges.CollectionEstimate)
-    (rigid : Bool) : Context (n + 1) :=
+    (rigid : Bool) (single : Option (Option Nat) := none)
+    (elem : Option Nat := none) : Context (n + 1) :=
   { lexical := (c.lexical.shiftLet 1).push (.letVar 0)
     estimates := Expression.Ranges.push c.estimates estimate
     varRigid := pushBool c.varRigid rigid
+    varSingle := pushVec c.varSingle single
+    varElem := pushVec c.varElem elem
     letRigid := rigid :: c.letRigid
     liveOwner := c.liveOwner }
 
 def Context.enterTemporal (c : Context n) (rootId : Nat) : Context n :=
-  { c with liveOwner := if c.liveOwner == some rootId then some rootId else none }
+  { c with
+    liveOwner := if c.liveOwner == some rootId then some rootId else none
+    varSingle := Vector.ofFn fun i => match c.varSingle[i] with
+      | none => none
+      | some none => some none
+      | some (some id) => some (if id == rootId then some rootId else none)
+    varElem := Vector.ofFn fun i => if c.varElem[i] == some rootId then some rootId else none }
 
 def Context.close (c : Context n) : Context 0 :=
   { lexical := ⟨c.lexical.this, Fin.elim0, c.lexical.aliases⟩
     estimates := #v[]
     varRigid := #v[]
+    varSingle := #v[]
+    varElem := #v[]
     letRigid := c.letRigid
     liveOwner := c.liveOwner }
 
@@ -65,6 +84,10 @@ def Context.extend (c : Context n) (xs : Vector Temporal.Rel arity)
     estimates := Expression.Ranges.extend c.estimates arity estimate
     varRigid := Vector.ofFn fun i => if h : i.val < arity then true
       else c.varRigid[(⟨i.val - arity, by omega⟩ : Fin n)]
+    varSingle := Vector.ofFn fun i => if h : i.val < arity then some none
+      else c.varSingle[(⟨i.val - arity, by omega⟩ : Fin n)]
+    varElem := Vector.ofFn fun i => if h : i.val < arity then none
+      else c.varElem[(⟨i.val - arity, by omega⟩ : Fin n)]
     letRigid := c.letRigid
     liveOwner := c.liveOwner }
 
@@ -265,29 +288,30 @@ def lowerStep (v : IR.BehavioralStructural.Validated k) (b : Expression.Ranges.I
     | .quant q d a =>
       let estimate ← collectionEstimate b fuel c d
       let domain ← next.collection c d
+      let elemHead := LetAnalysis.collectionHeadDecl v c.varElem c.liveOwner d
+      let elemSingle := some elemHead
       partialMapM domain fun relation => do
-        let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate)) a
-        let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate)) a
+        let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
+        let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
         return Partial.quantify q relation .truth one two
     | .letSet d a =>
       let estimate ← collectionEstimate b fuel c d
       let domain ← next.collection c d
-      let single := (estimate.minBudget == 1 && estimate.budget == 1) ||
-        ((LetAnalysis.singletonAt v fuel).collection c.estimates c.liveOwner d).isSome
-      let underTemporal := (LetAnalysis.varUsedAt k fuel).formula false 0 a
+      let elemHead := LetAnalysis.collectionHeadDecl v c.varElem c.liveOwner d
+      let singleRaw := LetAnalysis.singletonRaw v fuel c.estimates c.varSingle c.liveOwner d estimate
       partialMapM domain fun relation =>
         if LetAnalysis.isRigid k c.letRigid relation then do
-          let body ← next.formula (c.enterLet estimate true) a
+          let body ← next.formula (c.enterLet estimate true singleRaw elemHead) a
           return Partial.letBind relation body
-        else if !underTemporal then do
-          let body ← next.formula (c.enterLet estimate false) a
+        else if !(LetAnalysis.varUsedAt k fuel).formula false 0 a then do
+          let body ← next.formula (c.enterLet estimate false singleRaw elemHead) a
           return Partial.letBind relation body
-        else if single then do
-          let body ← next.formula ((c.shift 1).push (.var 0) estimate) a
+        else if singleRaw.isSome then do
+          let body ← next.formula ((c.shift 1).push (.var 0) estimate true singleRaw elemHead) a
           return Partial.singletonCapture relation body
         else
           partialMapM (Value.capture (c.captureAliases estimate.values) relation estimate.budget) fun frozen =>
-            next.formula (c.push frozen estimate) a
+            next.formula (c.push frozen estimate true none elemHead) a
 
 /-- Traversal exhaustion remains an explicit unsupported diagnostic. Public
 compilation supplies an erased proof that the executable traversal budget

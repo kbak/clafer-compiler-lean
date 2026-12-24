@@ -30,9 +30,6 @@ def readBinary : String → Option Binary
 
 /-- Binder stack stores `false` for quantifier (`all`/`some`) binders and
 `true` for `let` binders, with the innermost binder at the head. -/
-def binderLevel (binders : List Bool) (isLet : Bool) (index : Nat) : Nat :=
-  ((((binders.reverse.zipIdx.filter fun (k, _) => k == isLet).reverse)[index]?).map Prod.snd).getD 0
-
 def lookupBinder (binders : List Bool) (level : Nat) : Option Rel :=
   match binders.reverse[level]? with
   | none => none

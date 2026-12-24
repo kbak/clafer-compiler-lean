@@ -203,10 +203,13 @@ through `partialMapM`:
 3. Otherwise, if the domain is guaranteed to be a singleton at the capture
    instant—either from `minBudget = budget = 1` or from structural analysis
    (`(LetAnalysis.singletonAt v fuel).collection` over `root`, `1..1` children,
-   single-owner `1..1` extents, non-root `parent`, inherited `deref`, and
+   single-owner `1..1` extents, non-root `parent`, inherited `deref`, tracked
+   `varSingle`/`varElem` across chained `let` and quantifier binders, and
    `liveOwner` tracked across attachments and reset when entering temporal
    operators under non-root owners)—it lowers to a single `Formula.exists_`
-   capture (`Partial.singletonCapture`).
+   capture (`Partial.singletonCapture`). Both `Partial.letBind` and
+   `Partial.singletonCapture` collapse `knownTrue` body definedness to
+   `Formula.truth` so total bodies emit no redundant `defined` binder wrapper.
 4. Otherwise, it falls back to exact finite `Value.capture` enumeration.
 
 Each partial formula has a reified original domain and raw/positive/negative
@@ -249,12 +252,13 @@ successful admission. `Correctness.Behavioral.Full.LetAnalysis` proves the four
 `letSet` lowering paths sound: `VarsOk*` tracks active and rigid variable
 occurrences across scopes, `isRigid_sound` derives relation stability from
 `TraceRep.staticSigs`, `TraceRep.staticParent` and `LetRigidOk`,
-`singletonAt_sound` derives exact singleton cardinality from
-`StructuralLaws`, `varUsedAt_sound` connects fuel-bounded occurrence checking to
-`VarsOk*`, `Ranges.CollectionBound.lower` establishes `minBudget` lower
-bounds, and `FormulaObservation.letBind` / `FormulaObservation.singletonCapture`
-connect the emitted native Alloy `let` and single-quantifier capture to the
-source `Formula.letSet` semantics. `staticChain_sound` connects the executable
+`singletonAt_sound` and `collectionHeadDecl_sound` derive exact singleton
+cardinality and head membership from `StructuralLaws`, `varUsedAt_sound`
+connects fuel-bounded occurrence checking to `VarsOk*`,
+`Ranges.CollectionBound.lower` establishes `minBudget` lower bounds, and
+`FormulaObservation.letBind` / `FormulaObservation.singletonCapture` connect
+the emitted native Alloy `let` and single-quantifier capture (including
+`knownTrue` definedness elision) to the source `Formula.letSet` semantics. `staticChain_sound` connects the executable
 fixed point to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`;
 `compiled_modifiers_sound`, `compiled_modifiers_complete`,
 `encode_declarations_schemaFor` and `staticLivenessFacts_complete` (using

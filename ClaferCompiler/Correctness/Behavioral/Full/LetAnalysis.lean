@@ -1147,32 +1147,230 @@ theorem singletonStepDecl_sound {v : IR.BehavioralStructural.Validated k}
         · cases hstep
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
+theorem singletonDeclOf_toRaw {k : Nat} (sd : SingletonDecl k) :
+    singletonDeclOf k (singletonDeclToRaw sd) = sd := by
+  cases sd with
+  | none => rfl
+  | some od =>
+    cases od with
+    | none => rfl
+    | some d => simp [singletonDeclOf, singletonDeclToRaw, d.isLt]
+
+theorem setHeadDecl_sound {v : IR.BehavioralStructural.Validated k}
+    {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)} {t : Nat}
+    (laws : StructuralLaws v σ)
+    {varElem : Vector (Option Nat) n} {liveOwner : Option Nat}
+    {ρ : Clafer.Behavioral.Environment (Completion o) n}
+    (hvarElem : ∀ (i : Fin n) (d : Fin k), varElem[i] = some d.val →
+      ∀ x ∈ ρ.lookup i, x ∈ (σ.raw (effModel v) t).head d)
+    (hlive : ∀ d' : Fin k, liveOwner = some d'.val → ρ.this ∈ (σ.raw (effModel v) t).head d')
+    (s : SetExpr k n) (d : Fin k)
+    (hd : setHeadDecl v varElem liveOwner s = some d.val)
+    {x : Completion o}
+    (hx : x ∈ (SemanticsBridge.Behavioral.setExpr s).eval (effModel v) σ ρ t) :
+    x ∈ (σ.raw (effModel v) t).head d := by
+  cases s with
+  | root =>
+    have heq : v.core.structural.root = d := Fin.ext (Option.some.inj hd)
+    subst heq
+    exact (laws.root_head t x).mpr (Set.mem_singleton_iff.mp hx)
+  | this =>
+    have hthis : x = ρ.this := hx.1
+    subst hthis
+    exact hlive d hd
+  | var i =>
+    exact hvarElem i d hd x hx
+  | extent c =>
+    change (if integerDeclaration v c then none else some c.val) = some d.val at hd
+    cases hi : integerDeclaration v c with
+    | true => simp [hi] at hd
+    | false =>
+      simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+      have heq : c = d := Fin.ext hd
+      subst heq
+      exact hx
+  | thisStep st =>
+    cases st with
+    | child ch =>
+      change (if integerDeclaration v ch then none else some ch.val) = some d.val at hd
+      cases hi : integerDeclaration v ch with
+      | true => simp [hi] at hd
+      | false =>
+        simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+        have heq : ch = d := Fin.ext hd
+        subst heq
+        obtain ⟨_, _, hrel⟩ := hx
+        exact ⟨hrel.1.2.1, hrel.2.1⟩
+    | deref c =>
+      change (match v.analysis.referenceOwners[c] with
+        | some owner => match (v.core.structural.get owner).reference.target with
+          | some target => if integerDeclaration v target then none else some target.val
+          | none => none
+        | none => none) = some d.val at hd
+      cases ho : v.analysis.referenceOwners[c] with
+      | none => simp [ho] at hd
+      | some owner =>
+        simp only [ho] at hd
+        cases ht : (v.core.structural.get owner).reference.target with
+        | none => simp [ht] at hd
+        | some target =>
+          simp only [ht] at hd
+          cases hi : integerDeclaration v target with
+          | true => simp [hi] at hd
+          | false =>
+            simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+            have heq : target = d := Fin.ext hd
+            subst heq
+            obtain ⟨_, _, hrel⟩ := hx
+            exact laws.deref_typed t c owner target ho ht _ x hrel
+    | parent => cases hd
+  | step st a =>
+    cases st with
+    | child ch =>
+      change (if integerDeclaration v ch then none else some ch.val) = some d.val at hd
+      cases hi : integerDeclaration v ch with
+      | true => simp [hi] at hd
+      | false =>
+        simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+        have heq : ch = d := Fin.ext hd
+        subst heq
+        obtain ⟨_, _, hrel⟩ := hx
+        exact ⟨hrel.1.2.1, hrel.2.1⟩
+    | deref c =>
+      change (match v.analysis.referenceOwners[c] with
+        | some owner => match (v.core.structural.get owner).reference.target with
+          | some target => if integerDeclaration v target then none else some target.val
+          | none => none
+        | none => none) = some d.val at hd
+      cases ho : v.analysis.referenceOwners[c] with
+      | none => simp [ho] at hd
+      | some owner =>
+        simp only [ho] at hd
+        cases ht : (v.core.structural.get owner).reference.target with
+        | none => simp [ht] at hd
+        | some target =>
+          simp only [ht] at hd
+          cases hi : integerDeclaration v target with
+          | true => simp [hi] at hd
+          | false =>
+            simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+            have heq : target = d := Fin.ext hd
+            subst heq
+            obtain ⟨_, _, hrel⟩ := hx
+            exact laws.deref_typed t c owner target ho ht _ x hrel
+    | parent => cases hd
+  | empty | union _ _ | inter _ _ | diff _ _ => cases hd
+
+theorem collectionHeadDecl_sound {v : IR.BehavioralStructural.Validated k}
+    {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)} {t : Nat}
+    (laws : StructuralLaws v σ)
+    {varElem : Vector (Option Nat) n} {liveOwner : Option Nat}
+    {ρ : Clafer.Behavioral.Environment (Completion o) n}
+    (hvarElem : ∀ (i : Fin n) (d : Fin k), varElem[i] = some d.val →
+      ∀ x ∈ ρ.lookup i, x ∈ (σ.raw (effModel v) t).head d)
+    (hlive : ∀ d' : Fin k, liveOwner = some d'.val → ρ.this ∈ (σ.raw (effModel v) t).head d')
+    (c : Expression.Collection k n) {S : Set (Completion o)}
+    (hS : SemanticsBridge.Behavioral.Expression.collection (effModel v) σ completeIntegers c ρ t = some S)
+    (d : Fin k) (hd : collectionHeadDecl v varElem liveOwner c = some d.val)
+    {x : Completion o} (hx : x ∈ S) :
+    x ∈ (σ.raw (effModel v) t).head d := by
+  cases c with
+  | set s =>
+    have hSe : (SemanticsBridge.Behavioral.setExpr s).eval (effModel v) σ ρ t = S := Option.some.inj hS
+    subst S
+    exact setHeadDecl_sound laws hvarElem hlive s d hd hx
+  | step st a =>
+    obtain ⟨T, _, rfl⟩ := Option.map_eq_some_iff.mp hS
+    cases st with
+    | child ch =>
+      change (if integerDeclaration v ch then none else some ch.val) = some d.val at hd
+      cases hi : integerDeclaration v ch with
+      | true => simp [hi] at hd
+      | false =>
+        simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+        have heq : ch = d := Fin.ext hd
+        subst heq
+        obtain ⟨_, _, hrel⟩ := hx
+        exact ⟨hrel.1.2.1, hrel.2.1⟩
+    | deref r =>
+      change (match v.analysis.referenceOwners[r] with
+        | some owner => match (v.core.structural.get owner).reference.target with
+          | some target => if integerDeclaration v target then none else some target.val
+          | none => none
+        | none => none) = some d.val at hd
+      cases ho : v.analysis.referenceOwners[r] with
+      | none => simp [ho] at hd
+      | some owner =>
+        simp only [ho] at hd
+        cases ht : (v.core.structural.get owner).reference.target with
+        | none => simp [ht] at hd
+        | some target =>
+          simp only [ht] at hd
+          cases hi : integerDeclaration v target with
+          | true => simp [hi] at hd
+          | false =>
+            simp only [hi, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+            have heq : target = d := Fin.ext hd
+            subst heq
+            obtain ⟨_, _, hrel⟩ := hx
+            exact laws.deref_typed t r owner target ho ht _ x hrel
+    | parent => cases hd
+  | literal _ | integer _ | extreme _ _ | union _ _ | inter _ _ | diff _ _ | ofType _ _ | ite _ _ _ =>
+    cases hd
+
+theorem singletonSpec_of_headDecl {v : IR.BehavioralStructural.Validated k}
+    {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)} {t : Nat}
+    {elemHead : Option Nat} {x : Completion o}
+    (hhead : ∀ d : Fin k, elemHead = some d.val → x ∈ (σ.raw (effModel v) t).head d) :
+    ∀ od, singletonDeclOf k (some elemHead) = some od → SingletonSpec v σ t {x} od := by
+  intro od hod
+  cases he : elemHead with
+  | none =>
+    simp only [he, singletonDeclOf, Option.some.injEq] at hod
+    subst od
+    exact ⟨x, rfl, fun _ h => by cases h⟩
+  | some id =>
+    simp only [he, singletonDeclOf, Option.some.injEq] at hod
+    subst od
+    refine ⟨x, rfl, fun d hd => ?_⟩
+    split at hd
+    · rename_i hlt
+      have heq : ⟨id, hlt⟩ = d := Option.some.inj hd
+      subst heq
+      exact hhead ⟨id, hlt⟩ he
+    · cases hd
+
+-- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
     {σ : Clafer.Behavioral.Trace (Fin k) (Completion o)} {t : Nat}
     (laws : StructuralLaws v σ) (d : Nat) :
-    (∀ {n} {estimates : Expression.Ranges.Context n} {liveOwner : Option Nat}
+    (∀ {n} {estimates : Expression.Ranges.Context n}
+      {varSingle : Vector (Option (Option Nat)) n} {liveOwner : Option Nat}
       {ρ : Clafer.Behavioral.Environment (Completion o) n} (a : SetExpr k n) {od : Option (Fin k)},
       (∀ i : Fin n, Ranges.CollectionBound completeIntegers estimates[i] (ρ.lookup i)) →
+      (∀ (i : Fin n) od', singletonDeclOf k varSingle[i] = some od' → SingletonSpec v σ t (ρ.lookup i) od') →
       (∀ d' : Fin k, liveOwner = some d'.val → ρ.this ∈ (σ.raw (effModel v) t).head d') →
-      (singletonAt v d).set estimates liveOwner a = some od →
+      (singletonAt v d).set estimates varSingle liveOwner a = some od →
       SingletonSpec v σ t ((SemanticsBridge.Behavioral.setExpr a).eval (effModel v) σ ρ t) od) ∧
-    (∀ {n} {estimates : Expression.Ranges.Context n} {liveOwner : Option Nat}
+    (∀ {n} {estimates : Expression.Ranges.Context n}
+      {varSingle : Vector (Option (Option Nat)) n} {liveOwner : Option Nat}
       {ρ : Clafer.Behavioral.Environment (Completion o) n} (a : Expression.Collection k n)
       {S : Set (Completion o)} {od : Option (Fin k)},
       (∀ i : Fin n, Ranges.CollectionBound completeIntegers estimates[i] (ρ.lookup i)) →
+      (∀ (i : Fin n) od', singletonDeclOf k varSingle[i] = some od' → SingletonSpec v σ t (ρ.lookup i) od') →
       (∀ d' : Fin k, liveOwner = some d'.val → ρ.this ∈ (σ.raw (effModel v) t).head d') →
       SemanticsBridge.Behavioral.Expression.collection (effModel v) σ completeIntegers a ρ t = some S →
-      (singletonAt v d).collection estimates liveOwner a = some od →
+      (singletonAt v d).collection estimates varSingle liveOwner a = some od →
       SingletonSpec v σ t S od) := by
   induction d with
   | zero =>
     refine ⟨?_, ?_⟩
-    · intro _ _ _ _ _ _ _ _ h; cases h
     · intro _ _ _ _ _ _ _ _ _ _ h; cases h
+    · intro _ _ _ _ _ _ _ _ _ _ _ _ h; cases h
   | succ d ih =>
     obtain ⟨ihS, ihC⟩ := ih
     refine ⟨?_, ?_⟩
-    · intro _ estimates liveOwner ρ a od hranges hlive h
+    · intro _ estimates varSingle liveOwner ρ a od hranges hvars hlive h
       cases a with
       | empty => cases h
       | this =>
@@ -1197,19 +1395,28 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
           cases Option.some.inj hd'
           exact (laws.root_head t σ.identities.root).mpr rfl⟩
       | var i =>
-        change (if estimates[i].minBudget == 1 && estimates[i].budget == 1 then some none else none) = some od at h
-        split at h
-        · rename_i hcard
-          cases Option.some.inj h
-          simp only [Bool.and_eq_true, beq_iff_eq] at hcard
-          have hb := hranges i
-          have hncard : (ρ.lookup i).ncard = 1 := by
-            have hlo := hb.lower
-            have hhi := hb.card
-            omega
-          obtain ⟨x, hx⟩ := Set.ncard_eq_one.mp hncard
-          exact ⟨x, hx, fun _ hd => by cases hd⟩
-        · cases h
+        change (match singletonDeclOf k varSingle[i] with
+          | some od' => some od'
+          | none => if estimates[i].minBudget == 1 && estimates[i].budget == 1 then some none else none) = some od at h
+        cases hv : singletonDeclOf k varSingle[i] with
+        | some od' =>
+          simp only [hv, Option.some.injEq] at h
+          subst h
+          exact hvars i od' hv
+        | none =>
+          simp only [hv] at h
+          split at h
+          · rename_i hcard
+            cases Option.some.inj h
+            simp only [Bool.and_eq_true, beq_iff_eq] at hcard
+            have hb := hranges i
+            have hncard : (ρ.lookup i).ncard = 1 := by
+              have hlo := hb.lower
+              have hhi := hb.card
+              omega
+            obtain ⟨x, hx⟩ := Set.ncard_eq_one.mp hncard
+            exact ⟨x, hx, fun _ hd => by cases hd⟩
+          · cases h
       | extent c =>
         change (if c == v.core.structural.root || isRootSingleton v c then some (some c) else none) = some od at h
         split at h
@@ -1224,7 +1431,7 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
         · cases h
       | union _ _ | inter _ _ | diff _ _ => cases h
       | step st a =>
-        exact singletonStepDecl_sound laws t st (fun b hb => ihS a hranges hlive hb) h
+        exact singletonStepDecl_sound laws t st (fun b hb => ihS a hranges hvars hlive hb) h
       | thisStep st =>
         apply singletonStepDecl_sound laws t st (base := liveOwnerDecl k liveOwner) _ h
         intro d' hd'
@@ -1238,13 +1445,13 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
             cases Option.some.inj hd'
             exact ⟨ρ.this, rfl, fun d'' hd'' => by cases Option.some.inj hd''; exact hlive ⟨id, hlt⟩ ho⟩
           · cases hd'
-    · intro _ estimates liveOwner ρ a S od hranges hlive hval h
+    · intro _ estimates varSingle liveOwner ρ a S od hranges hvars hlive hval h
       cases a with
       | set a =>
         have hS : (SemanticsBridge.Behavioral.setExpr a).eval (effModel v) σ ρ t = S :=
           Option.some.inj hval
         subst S
-        exact ihS a hranges hlive h
+        exact ihS a hranges hvars hlive h
       | literal i =>
         cases Option.some.inj h
         have hS : {completeIntegers.encode i} = S := Option.some.inj hval
@@ -1254,15 +1461,15 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
         obtain ⟨z, _, rfl⟩ := Option.map_eq_some_iff.mp hval
         exact ⟨completeIntegers.encode z, rfl, fun _ hd => by cases hd⟩
       | extreme op a =>
-        change (match (singletonAt v d).collection estimates liveOwner a with
+        change (match (singletonAt v d).collection estimates varSingle liveOwner a with
           | some _ => some none | none => none) = some od at h
-        cases ha : (singletonAt v d).collection estimates liveOwner a with
+        cases ha : (singletonAt v d).collection estimates varSingle liveOwner a with
         | none => simp [ha] at h
         | some b' =>
           simp only [ha] at h
           cases Option.some.inj h
           obtain ⟨T, hT, hsel⟩ := Option.bind_eq_some_iff.mp hval
-          obtain ⟨x, rfl, _⟩ := ihC a hranges hlive hT ha
+          obtain ⟨x, rfl, _⟩ := ihC a hranges hvars hlive hT ha
           have ⟨hfin, hdom⟩ := (Clafer.Behavioral.Aggregate.select_defined_iff _ _ _).mp ⟨S, hsel⟩
           obtain ⟨y, _, hy⟩ := Clafer.Behavioral.Aggregate.select_singleton
             (SemanticsBridge.Behavioral.Primitive.extreme op) completeIntegers hfin hdom ⟨x, rfl⟩
@@ -1271,12 +1478,12 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
       | step st a =>
         obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp hval
         exact singletonStepDecl_sound laws t st
-          (fun b' hb' => ihC a hranges hlive hT hb') h
+          (fun b' hb' => ihC a hranges hvars hlive hT hb') h
       | ofType c a =>
-        change (match (singletonAt v d).collection estimates liveOwner a with
+        change (match (singletonAt v d).collection estimates varSingle liveOwner a with
           | some (some e) => if c ∈ v.analysis.ancestors[e] then some (some e) else none
           | _ => none) = some od at h
-        cases ha : (singletonAt v d).collection estimates liveOwner a with
+        cases ha : (singletonAt v d).collection estimates varSingle liveOwner a with
         | none => simp [ha] at h
         | some b' =>
           cases b' with
@@ -1287,7 +1494,7 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
             · rename_i hed
               cases Option.some.inj h
               obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp hval
-              obtain ⟨x, rfl, hxe⟩ := ihC a hranges hlive hT ha
+              obtain ⟨x, rfl, hxe⟩ := ihC a hranges hvars hlive hT ha
               have hxHead := hxe e rfl
               have hanc : (effModel v).Ancestor (σ.identities.directType x) c :=
                 hxHead.2.trans ((ancestor_iff v e c).mp hed)
@@ -1314,15 +1521,15 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
             cases cond <;> simp [hc, ha', hb'] at hval
             · exact Or.inr (congrArg some hval)
             · exact Or.inl (congrArg some hval)
-        change (match (singletonAt v d).collection estimates liveOwner a,
-            (singletonAt v d).collection estimates liveOwner b' with
+        change (match (singletonAt v d).collection estimates varSingle liveOwner a,
+            (singletonAt v d).collection estimates varSingle liveOwner b' with
           | some (some da), some (some db) => some (if da == db then some da else none)
           | some _, some _ => some none
           | _, _ => none) = some od at h
-        cases ha : (singletonAt v d).collection estimates liveOwner a with
+        cases ha : (singletonAt v d).collection estimates varSingle liveOwner a with
         | none => simp [ha] at h
         | some oa =>
-          cases hb : (singletonAt v d).collection estimates liveOwner b' with
+          cases hb : (singletonAt v d).collection estimates varSingle liveOwner b' with
           | none => simp [ha, hb] at h
           | some ob =>
             simp only [ha, hb] at h
@@ -1330,18 +1537,18 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
             | none =>
               cases Option.some.inj h
               rcases hbranch with hvalA | hvalB
-              · obtain ⟨x, hx, _⟩ := ihC a hranges hlive hvalA ha
+              · obtain ⟨x, hx, _⟩ := ihC a hranges hvars hlive hvalA ha
                 exact ⟨x, hx, fun _ hd => by cases hd⟩
-              · obtain ⟨x, hx, _⟩ := ihC b' hranges hlive hvalB hb
+              · obtain ⟨x, hx, _⟩ := ihC b' hranges hvars hlive hvalB hb
                 exact ⟨x, hx, fun _ hd => by cases hd⟩
             | some da =>
               cases ob with
               | none =>
                 cases Option.some.inj h
                 rcases hbranch with hvalA | hvalB
-                · obtain ⟨x, hx, _⟩ := ihC a hranges hlive hvalA ha
+                · obtain ⟨x, hx, _⟩ := ihC a hranges hvars hlive hvalA ha
                   exact ⟨x, hx, fun _ hd => by cases hd⟩
-                · obtain ⟨x, hx, _⟩ := ihC b' hranges hlive hvalB hb
+                · obtain ⟨x, hx, _⟩ := ihC b' hranges hvars hlive hvalB hb
                   exact ⟨x, hx, fun _ hd => by cases hd⟩
               | some db =>
                 cases Option.some.inj h
@@ -1350,13 +1557,13 @@ theorem singletonAt_sound {v : IR.BehavioralStructural.Validated k}
                   subst hsame
                   simp only [beq_self_eq_true, ↓reduceIte]
                   rcases hbranch with hvalA | hvalB
-                  · exact ihC a hranges hlive hvalA ha
-                  · exact ihC b' hranges hlive hvalB hb
+                  · exact ihC a hranges hvars hlive hvalA ha
+                  · exact ihC b' hranges hvars hlive hvalB hb
                 · simp only [heq, Bool.false_eq_true, ↓reduceIte]
                   rcases hbranch with hvalA | hvalB
-                  · obtain ⟨x, hx, _⟩ := ihC a hranges hlive hvalA ha
+                  · obtain ⟨x, hx, _⟩ := ihC a hranges hvars hlive hvalA ha
                     exact ⟨x, hx, fun _ hd => by cases hd⟩
-                  · obtain ⟨x, hx, _⟩ := ihC b' hranges hlive hvalB hb
+                  · obtain ⟨x, hx, _⟩ := ihC b' hranges hvars hlive hvalB hb
                     exact ⟨x, hx, fun _ hd => by cases hd⟩
 
 end ClaferCompiler.Correctness.Behavioral.Full.LetAnalysis

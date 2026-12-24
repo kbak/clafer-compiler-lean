@@ -52,6 +52,11 @@ structure LexicalRows (v : IR.BehavioralStructural.Validated k)
     ∀ u, Mixed.Unary (completionAtom labels) {x} (entry.eval s b.width τ e u lets)
   liveOwner_ok : ∀ d : Fin k, c.liveOwner = some d.val →
     ρ.this ∈ (σ.raw (Sets.model v) t).head d
+  varSingle_ok : ∀ (i : Fin n) od,
+    Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k c.varSingle[i] = some od →
+      LetAnalysis.SingletonSpec v σ t (ρ.lookup i) od
+  varElem_ok : ∀ (i : Fin n) (d : Fin k),
+    c.varElem[i] = some d.val → ∀ x ∈ ρ.lookup i, x ∈ (σ.raw (Sets.model v) t).head d
 
 /-- Constructor induction statement for an executable lowering pass. Every
 conclusion uses its actual successful result and original source meaning. -/

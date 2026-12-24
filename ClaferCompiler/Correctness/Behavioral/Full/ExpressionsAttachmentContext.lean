@@ -38,7 +38,7 @@ theorem attachmentContextWith (v : IR.BehavioralStructural.Validated k) (b : Bou
     simp [hi]
   refine ⟨⟨term, thisRows, trivial, (fun i => Fin.elim0 i), (fun i => Fin.elim0 i),
     (fun i => Fin.elim0 i), (fun i => Fin.elim0 i), fun i hi => by simp [context] at hi⟩,
-    ⟨?_, (fun i => Fin.elim0 i)⟩, ?_, ?_, hlive⟩
+    ⟨?_, (fun i => Fin.elim0 i)⟩, ?_, ?_, hlive, fun i => Fin.elim0 i, fun i => Fin.elim0 i⟩
   · refine ⟨Set.finite_singleton _, by simp [estimates], by simp [estimates], ?_⟩
     intro x hx typed
     obtain rfl := Set.mem_singleton_iff.mp hx

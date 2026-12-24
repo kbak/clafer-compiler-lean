@@ -16,12 +16,17 @@ variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs
   {ρ : Clafer.Behavioral.Environment (Completion o) n} {e : Environment}
   {t : Nat} {lets : LetEnv} {active : Fin n → Bool}
 
-@[simp] theorem pushBool_get (vs : Vector Bool n) (x : Bool) (i : Fin (n + 1)) :
-    (Backend.Alloy.Behavioral.Full.Expressions.pushBool vs x)[i] =
+@[simp] theorem pushVec_get (vs : Vector α n) (x : α) (i : Fin (n + 1)) :
+    (Backend.Alloy.Behavioral.Full.Expressions.pushVec vs x)[i] =
       Fin.cases x (fun j => vs[j]) i := by
   cases i using Fin.cases with
-  | zero => simp [Backend.Alloy.Behavioral.Full.Expressions.pushBool]
-  | succ j => simp [Backend.Alloy.Behavioral.Full.Expressions.pushBool]
+  | zero => simp [Backend.Alloy.Behavioral.Full.Expressions.pushVec]
+  | succ j => simp [Backend.Alloy.Behavioral.Full.Expressions.pushVec]
+
+@[simp] theorem pushBool_get (vs : Vector Bool n) (x : Bool) (i : Fin (n + 1)) :
+    (Backend.Alloy.Behavioral.Full.Expressions.pushBool vs x)[i] =
+      Fin.cases x (fun j => vs[j]) i :=
+  pushVec_get vs x i
 
 theorem pushBool_fun (vs : Vector Bool n) (x : Bool) :
     (fun i : Fin (n + 1) => (Backend.Alloy.Behavioral.Full.Expressions.pushBool vs x)[i]) =
@@ -39,7 +44,7 @@ theorem shift (h : LexicalRows v b s τ σ labels c ρ e t lets active) (pre : E
     LexicalRows v b s τ σ labels (c.shift pre.length) ρ (pre ++ e) t lets active := by
   refine ⟨⟨shift_term h.context.this_term _, ?_, h.context.this_inside,
     (fun i => shift_term (h.context.lookup_term i) _), ?_, ?_, h.context.lookup_inside,
-    h.context.letRigid_ok⟩, h.ranges, ?_, ?_, h.liveOwner_ok⟩
+    h.context.letRigid_ok⟩, h.ranges, ?_, ?_, h.liveOwner_ok, h.varSingle_ok, h.varElem_ok⟩
   · intro u
     change Mixed.Unary _ _ ((Backend.Alloy.Behavioral.shift pre.length c.lexical.this).eval _ _ _ _ _ _)
     rw [shift_eval h.context.this_term]
@@ -67,13 +72,18 @@ theorem shift (h : LexicalRows v b s τ σ labels c ρ e t lets active) (pre : E
     rw [shift_eval (h.aliases r hr).term]
     exact rows u
 
-theorem push (h : LexicalRows v b s τ σ labels c ρ e t lets active) (r : Rel)
+theorem pushWith (h : LexicalRows v b s τ σ labels c ρ e t lets active) (r : Rel)
     (estimate : Expression.Ranges.CollectionEstimate) (S : Set (Completion o))
     (term : r.Term) (rows : ∀ u, Mixed.Unary (completionAtom labels) S (r.eval s b.width τ e u lets))
-    (inside : S ⊆ observedDomain b.width) (bound : Ranges.CollectionBound completeIntegers estimate S) :
-    LexicalRows v b s τ σ labels (c.push r estimate) (ρ.push S) e t lets (Fin.cases true active) := by
+    (inside : S ⊆ observedDomain b.width) (bound : Ranges.CollectionBound completeIntegers estimate S)
+    (single : Option (Option Nat))
+    (hsingle : ∀ od, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k single = some od →
+      LetAnalysis.SingletonSpec v σ t S od)
+    (elem : Option Nat)
+    (helem : ∀ d : Fin k, elem = some d.val → ∀ x ∈ S, x ∈ (σ.raw (Sets.model v) t).head d) :
+    LexicalRows v b s τ σ labels (c.push r estimate true single elem) (ρ.push S) e t lets (Fin.cases true active) := by
   refine ⟨⟨h.context.this_term, h.context.this, h.context.this_inside, ?_, ?_, ?_, ?_,
-    h.context.letRigid_ok⟩, h.ranges.push bound, h.aliases, h.cover, h.liveOwner_ok⟩
+    h.context.letRigid_ok⟩, h.ranges.push bound, h.aliases, h.cover, h.liveOwner_ok, ?_, ?_⟩
   · intro i
     exact Fin.cases term h.context.lookup_term i
   · intro i hi
@@ -90,6 +100,29 @@ theorem push (h : LexicalRows v b s τ σ labels c ρ e t lets active) (r : Rel)
       exact h.context.lookup_rigid j hi hj u
   · intro i
     exact Fin.cases inside h.context.lookup_inside i
+  · intro i od hod
+    cases i using Fin.cases with
+    | zero =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.push, pushVec_get] at hod
+      exact hsingle od hod
+    | succ j =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.push, pushVec_get] at hod
+      exact h.varSingle_ok j od hod
+  · intro i d hd
+    cases i using Fin.cases with
+    | zero =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.push, pushVec_get] at hd
+      exact helem d hd
+    | succ j =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.push, pushVec_get] at hd
+      exact h.varElem_ok j d hd
+
+theorem push (h : LexicalRows v b s τ σ labels c ρ e t lets active) (r : Rel)
+    (estimate : Expression.Ranges.CollectionEstimate) (S : Set (Completion o))
+    (term : r.Term) (rows : ∀ u, Mixed.Unary (completionAtom labels) S (r.eval s b.width τ e u lets))
+    (inside : S ⊆ observedDomain b.width) (bound : Ranges.CollectionBound completeIntegers estimate S) :
+    LexicalRows v b s τ σ labels (c.push r estimate) (ρ.push S) e t lets (Fin.cases true active) :=
+  h.pushWith r estimate S term rows inside bound none (fun _ h => by cases h) none (fun _ h => by cases h)
 
 theorem extend (h : LexicalRows v b s τ σ labels c ρ e t lets active)
     (decode : Rel → Completion o) (xs : Vector Rel arity)
@@ -104,16 +137,37 @@ theorem extend (h : LexicalRows v b s τ σ labels c ρ e t lets active)
       (SemanticsBridge.Behavioral.Grouped.extend ρ arity (Tuples.assignment decode xs)) e
       t lets (LetAnalysis.extendActive active arity) := by
   refine ⟨Tuples.context_extend h.context decode xs estimate terms rows inside,
-    ⟨h.ranges.this, ?_⟩, h.aliases, h.cover, h.liveOwner_ok⟩
-  intro i
-  by_cases hi : i.val < arity
-  · have index : arity - (arity - (i.val + 1) + 1) = i.val := by omega
-    simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend,
-      Expression.Ranges.extend, SemanticsBridge.Behavioral.Grouped.extend,
-      Tuples.assignment, hi, index] using bound ⟨i.val, hi⟩
-  · simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend,
-      Expression.Ranges.extend, SemanticsBridge.Behavioral.Grouped.extend, hi] using
-      h.ranges.lookup (⟨i.val - arity, by omega⟩ : Fin n)
+    ⟨h.ranges.this, ?_⟩, h.aliases, h.cover, h.liveOwner_ok, ?_, ?_⟩
+  · intro i
+    by_cases hi : i.val < arity
+    · have index : arity - (arity - (i.val + 1) + 1) = i.val := by omega
+      simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend,
+        Expression.Ranges.extend, SemanticsBridge.Behavioral.Grouped.extend,
+        Tuples.assignment, hi, index] using bound ⟨i.val, hi⟩
+    · simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend,
+        Expression.Ranges.extend, SemanticsBridge.Behavioral.Grouped.extend, hi] using
+        h.ranges.lookup (⟨i.val - arity, by omega⟩ : Fin n)
+  · intro i od hod
+    by_cases hi : i.val < arity
+    · have hod' : Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k (some none) = some od := by
+        simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend, hi] using hod
+      simp only [Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf, Option.some.injEq] at hod'
+      subst od
+      have index : arity - (arity - (i.val + 1) + 1) = i.val := by omega
+      refine ⟨decode xs[i.val], ?_, fun _ h' => by cases h'⟩
+      simp [SemanticsBridge.Behavioral.Grouped.extend, Tuples.assignment, hi, index]
+    · have hod' : Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k
+          c.varSingle[(⟨i.val - arity, by omega⟩ : Fin n)] = some od := by
+        simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend, hi] using hod
+      simpa [SemanticsBridge.Behavioral.Grouped.extend, hi] using
+        h.varSingle_ok ⟨i.val - arity, by omega⟩ od hod'
+  · intro i d hd
+    by_cases hi : i.val < arity
+    · simp [Backend.Alloy.Behavioral.Full.Expressions.Context.extend, hi] at hd
+    · have hd' : c.varElem[(⟨i.val - arity, by omega⟩ : Fin n)] = some d.val := by
+        simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.extend, hi] using hd
+      simpa [SemanticsBridge.Behavioral.Grouped.extend, hi] using
+        h.varElem_ok ⟨i.val - arity, by omega⟩ d hd'
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem enterLet (h : LexicalRows v b s τ σ labels c ρ e t lets active)
@@ -121,8 +175,13 @@ theorem enterLet (h : LexicalRows v b s τ σ labels c ρ e t lets active)
     (S : Set (Completion o))
     (rows : Mixed.Unary (completionAtom labels) S (r.eval s b.width τ e t lets))
     (hstable : rigid = true → Stable s b.width τ e r lets)
-    (inside : S ⊆ observedDomain b.width) (bound : Ranges.CollectionBound completeIntegers estimate S) :
-    LexicalRows v b s τ σ labels (c.enterLet estimate rigid) (ρ.push S) e t
+    (inside : S ⊆ observedDomain b.width) (bound : Ranges.CollectionBound completeIntegers estimate S)
+    (single : Option (Option Nat))
+    (hsingle : ∀ od, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf k single = some od →
+      LetAnalysis.SingletonSpec v σ t S od)
+    (elem : Option Nat)
+    (helem : ∀ d : Fin k, elem = some d.val → ∀ x ∈ S, x ∈ (σ.raw (Sets.model v) t).head d) :
+    LexicalRows v b s τ σ labels (c.enterLet estimate rigid single elem) (ρ.push S) e t
       ((fun u => r.eval s b.width τ e u lets) :: lets) (Fin.cases true active) := by
   let fn : Nat → Relation := fun u => r.eval s b.width τ e u lets
   have hshift (q : Rel) (hq : q.Term) (u : Nat) :
@@ -130,7 +189,7 @@ theorem enterLet (h : LexicalRows v b s τ σ labels c ρ e t lets active)
         q.eval s b.width τ e u lets := by
     simpa [List.length_singleton] using shiftLet_eval hq s b.width τ e [fn] lets u
   refine ⟨⟨shiftLet_term h.context.this_term 1, ?_, h.context.this_inside, ?_, ?_, ?_, ?_, ?_⟩,
-    h.ranges.push bound, ?_, ?_, h.liveOwner_ok⟩
+    h.ranges.push bound, ?_, ?_, h.liveOwner_ok, ?_, ?_⟩
   · intro u
     change Mixed.Unary _ _ ((Backend.Alloy.Behavioral.shiftLet 1 c.lexical.this).eval s b.width τ e u (fn :: lets))
     rw [hshift _ h.context.this_term u]
@@ -184,6 +243,22 @@ theorem enterLet (h : LexicalRows v b s τ σ labels c ρ e t lets active)
     intro u
     rw [hshift _ (h.aliases q hq).term u]
     exact qrows u
+  · intro i od hod
+    cases i using Fin.cases with
+    | zero =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.enterLet, pushVec_get] at hod
+      exact hsingle od hod
+    | succ j =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.enterLet, pushVec_get] at hod
+      exact h.varSingle_ok j od hod
+  · intro i d hd
+    cases i using Fin.cases with
+    | zero =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.enterLet, pushVec_get] at hd
+      exact helem d hd
+    | succ j =>
+      rw [Backend.Alloy.Behavioral.Full.Expressions.Context.enterLet, pushVec_get] at hd
+      exact h.varElem_ok j d hd
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem enterTemporal (h : LexicalRows v b s τ σ labels c ρ e t lets active)
@@ -191,7 +266,7 @@ theorem enterTemporal (h : LexicalRows v b s τ σ labels c ρ e t lets active)
     LexicalRows v b s τ σ labels (c.enterTemporal v.core.structural.root.val) ρ e j lets
       (fun i => active i && c.varRigid[i]) := by
   refine ⟨⟨h.context.this_term, h.context.this, h.context.this_inside, h.context.lookup_term,
-    ?_, ?_, h.context.lookup_inside, h.context.letRigid_ok⟩, h.ranges, h.aliases, h.cover, ?_⟩
+    ?_, ?_, h.context.lookup_inside, h.context.letRigid_ok⟩, h.ranges, h.aliases, h.cover, ?_, ?_, ?_⟩
   · intro i hi
     obtain ⟨ha, hr⟩ := Bool.and_eq_true_iff.mp hi
     exact h.context.lookup_rigid i ha hr j
@@ -209,6 +284,61 @@ theorem enterTemporal (h : LexicalRows v b s τ σ labels c ρ e t lets active)
       have hthis : ρ.this = σ.identities.root := (laws.root_head t ρ.this).mp hmem
       exact (laws.root_head j ρ.this).mpr hthis
     · cases hd
+  · intro i od hod
+    have hvs_eq : (c.enterTemporal v.core.structural.root.val).varSingle[i] =
+        match c.varSingle[i] with
+        | none => none
+        | some none => some none
+        | some (some id) => some (if id == v.core.structural.root.val then some v.core.structural.root.val else none) := by
+      simp only [Backend.Alloy.Behavioral.Full.Expressions.Context.enterTemporal,
+        Fin.getElem_fin, Vector.getElem_ofFn]
+      cases c.varSingle[i.val] with
+      | none => rfl
+      | some o => cases o <;> rfl
+    rw [hvs_eq] at hod
+    cases hvs : c.varSingle[i] with
+    | none => simp [hvs, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf] at hod
+    | some o =>
+      cases o with
+      | none =>
+        simp only [hvs, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf, Option.some.injEq] at hod
+        subst od
+        obtain ⟨x, hx, _⟩ := h.varSingle_ok i none (by simp [hvs, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf])
+        exact ⟨x, hx, fun _ h' => by cases h'⟩
+      | some id =>
+        simp only [hvs] at hod
+        by_cases hroot : id == v.core.structural.root.val
+        · have hid : id = v.core.structural.root.val := beq_iff_eq.mp hroot
+          subst hid
+          simp only [hroot, ↓reduceIte, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf,
+            v.core.structural.root.isLt, ↓reduceDIte, Option.some.injEq] at hod
+          subst od
+          obtain ⟨x, hx, hhead⟩ := h.varSingle_ok i (some v.core.structural.root)
+            (by simp [hvs, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf, v.core.structural.root.isLt])
+          have hmem := hhead v.core.structural.root rfl
+          have hxr : x = σ.identities.root := (laws.root_head t x).mp hmem
+          exact ⟨x, hx, fun d' hd' => by
+            cases Option.some.inj hd'
+            exact (laws.root_head j x).mpr hxr⟩
+        · simp only [hroot, Bool.false_eq_true, ↓reduceIte,
+            Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf, Option.some.injEq] at hod
+          subst od
+          obtain ⟨x, hx, _⟩ := h.varSingle_ok i (if hlt : id < k then some ⟨id, hlt⟩ else none)
+            (by simp [hvs, Backend.Alloy.Behavioral.Full.LetAnalysis.singletonDeclOf])
+          exact ⟨x, hx, fun _ h' => by cases h'⟩
+  · intro i d hd x hx
+    have hd' : (if c.varElem[i] == some v.core.structural.root.val then some v.core.structural.root.val else none) =
+        some d.val := by
+      simpa [Backend.Alloy.Behavioral.Full.Expressions.Context.enterTemporal] using hd
+    split at hd'
+    · rename_i hroot
+      have hce : c.varElem[i] = some v.core.structural.root.val := beq_iff_eq.mp hroot
+      have hdr : d = v.core.structural.root := Fin.ext (Option.some.inj hd').symm
+      subst hdr
+      have hmem := h.varElem_ok i v.core.structural.root hce x hx
+      have hxr : x = σ.identities.root := (laws.root_head t x).mp hmem
+      exact (laws.root_head j x).mpr hxr
+    · cases hd'
 
 end LexicalRows
 end ClaferCompiler.Correctness.Behavioral.Full.Expressions

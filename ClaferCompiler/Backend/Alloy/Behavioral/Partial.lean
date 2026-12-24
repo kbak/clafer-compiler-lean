@@ -145,13 +145,15 @@ def capture (aliases : List TRel) (domain : TRel) (domainDefined : TFormula)
 and definedness. Sound when `value` is rigid or unused across temporal operators. -/
 def letBind (value : TRel) (body : Translation) : Translation :=
   ⟨⟨.let_ value body.truth.raw, .let_ value body.truth.positive,
-      .let_ value body.truth.negative⟩, .let_ value body.defined⟩
+      .let_ value body.truth.negative⟩,
+    if knownTrue body.defined then .truth else .let_ value body.defined⟩
 
 /-- Capture a statically guaranteed non-empty singleton relation with a single
 existential quantifier. For a singleton domain `∃ x ∈ {w}, P x ↔ P w`. -/
 def singletonCapture (domain : TRel) (body : Translation) : Translation :=
   ⟨⟨.exists_ domain body.truth.raw, .exists_ domain body.truth.positive,
-      .exists_ domain body.truth.negative⟩, .exists_ domain body.defined⟩
+      .exists_ domain body.truth.negative⟩,
+    if knownTrue body.defined then .truth else .exists_ domain body.defined⟩
 
 /-- `one` is compiled under one fresh singleton binder; `two` under the
 uniqueness witness and that binder. The raw body supplies counting truth, while

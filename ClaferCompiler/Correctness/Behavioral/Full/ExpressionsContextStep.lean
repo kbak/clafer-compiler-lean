@@ -21,7 +21,7 @@ theorem LexicalRows.close (hc : LexicalRows v b s τ σ labels c ρ e t lets act
   ⟨⟨hc.context.this_term, hc.context.this, hc.context.this_inside,
     (fun i => Fin.elim0 i), (fun i => Fin.elim0 i), (fun i => Fin.elim0 i),
     (fun i => Fin.elim0 i), hc.context.letRigid_ok⟩,
-    ⟨hc.ranges.this, fun i => Fin.elim0 i⟩, hc.aliases, hc.cover, hc.liveOwner_ok⟩
+    ⟨hc.ranges.this, fun i => Fin.elim0 i⟩, hc.aliases, hc.cover, hc.liveOwner_ok, fun i => Fin.elim0 i, fun i => Fin.elim0 i⟩
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem equalClosedStep (hm : ModelRows v b s τ σ labels)
@@ -75,7 +75,7 @@ theorem LexicalRows.inContext (hc : LexicalRows v b s τ σ labels c ρ e t lets
   exact ⟨⟨.var 0, fun _ => Mixed.unary_singleton x, inside,
     shifted.context.lookup_term, shifted.context.lookup, shifted.context.lookup_rigid,
     shifted.context.lookup_inside, shifted.context.letRigid_ok⟩,
-    ⟨bound, hc.ranges.lookup⟩, shifted.aliases, shifted.cover, howner⟩
+    ⟨bound, hc.ranges.lookup⟩, shifted.aliases, shifted.cover, howner, hc.varSingle_ok, hc.varElem_ok⟩
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- The generated context binder preserves the entire partial body, including

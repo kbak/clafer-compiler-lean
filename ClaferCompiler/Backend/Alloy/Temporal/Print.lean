@@ -8,6 +8,11 @@ namespace ClaferCompiler.Backend.Alloy.Temporal.Text
 open Alloy.Text (Symbol Names Mapping Chunk parens binary unary multText sourceMapChunks RenderError)
 
 -- [impl->req~compiler-alloy-temporal-text~1]
+/-- Resolve a quantifier (`isLet = false`) or `let` (`isLet = true`) de Bruijn
+index to its shared lexical `Symbol.binder` level. -/
+def binderLevel (binders : List Bool) (isLet : Bool) (index : Nat) : Nat :=
+  ((((binders.reverse.zipIdx.filter fun (k, _) => k == isLet).reverse)[index]?).map Prod.snd).getD 0
+
 def relText (binders : List Bool) (r : Rel) : String :=
   r.fold {
     empty := fun a => if a == .unary then parens "none" else parens "none -> none"

@@ -82,11 +82,19 @@ theorem partial_quantify (q : IR.Behavioral.Quantifier) (domain : Rel)
 
 theorem partial_letBind (value : Rel) (ha : PartialPure a) :
     PartialPure (Partial.letBind value a) := by
-  simp_all [PartialPure, Partial.letBind]
+  unfold Partial.letBind
+  refine ⟨by simp [ha.1], by simp [ha.2.1], by simp [ha.2.2.1], ?_⟩
+  split
+  · exact pure_truth
+  · simp [ha.2.2.2]
 
 theorem partial_singletonCapture (domain : Rel) (ha : PartialPure a) :
     PartialPure (Partial.singletonCapture domain a) := by
-  simp_all [PartialPure, Partial.singletonCapture]
+  unfold Partial.singletonCapture
+  refine ⟨by simp [ha.1], by simp [ha.2.1], by simp [ha.2.2.1], ?_⟩
+  split
+  · exact pure_truth
+  · simp [ha.2.2.2]
 
 theorem partial_satisfaction (ha : PartialPure a) (sign : Bool) :
     FormulaPure (Partial.satisfaction a sign) := by

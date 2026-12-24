@@ -371,18 +371,17 @@ theorem lowerStep_formula (c : Expressions.Context n) (a : IR.Behavioral.Express
     apply bind_any (Q := Partial.Built)
     intro estimate
     apply bind (Q := Partial.Built) (ih.collection c domain)
-    intro domain hd
+    intro domainVal hd
     apply partialMapM _ _ hd
     intro relation
     split
     · exact bind (ih.formula _ body) (fun b hb => pure (Partial.letBind_built relation hb))
     · split
       · exact bind (ih.formula _ body) (fun b hb => pure (Partial.letBind_built relation hb))
-      · split
-        · exact bind (ih.formula _ body) (fun b hb => pure (Partial.singletonCapture_built relation hb))
-        · apply partialMapM _ _ (Value.capture_built _ _ _)
-          intro frozen
-          exact ih.formula _ body
+      · split_ifs
+        all_goals first
+          | exact bind (ih.formula _ body) (fun b hb => pure (Partial.singletonCapture_built relation hb))
+          | (apply partialMapM _ _ (Value.capture_built _ _ _); intro frozen; exact ih.formula _ body)
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem lowerStep : PassBuilt (Expressions.lowerStep v b fuel next) :=

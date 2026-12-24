@@ -114,6 +114,53 @@ def liveOwnerDecl (k : Nat) (liveOwner : Option Nat) : SingletonDecl k :=
   | some id => if h : id < k then some (some ⟨id, h⟩) else none
   | none => none
 
+def singletonDeclOf (k : Nat) : Option (Option Nat) → SingletonDecl k
+  | none => none
+  | some none => some none
+  | some (some id) => some (if h : id < k then some ⟨id, h⟩ else none)
+
+def singletonDeclToRaw : SingletonDecl k → Option (Option Nat)
+  | none => none
+  | some none => some none
+  | some (some d) => some (some d.val)
+
+/-- Certify that every member of a set expression lies in `head d` at the current
+instant (without requiring singleton cardinality), propagating head types through
+frontend `letSet`-wrapped quantifier domains. -/
+def setHeadDecl (v : IR.BehavioralStructural.Validated k)
+    (varElem : Vector (Option Nat) n) (liveOwner : Option Nat) : SetExpr k n → Option Nat
+  | .root => some v.core.structural.root.val
+  | .this => liveOwner
+  | .var i => varElem[i]
+  | .extent d => if integerDeclaration v d then none else some d.val
+  | .thisStep (.child ch) => if integerDeclaration v ch then none else some ch.val
+  | .step (.child ch) _ => if integerDeclaration v ch then none else some ch.val
+  | .thisStep (.deref c) =>
+      match v.analysis.referenceOwners[c] with
+      | some owner => match (v.core.structural.get owner).reference.target with
+        | some target => if integerDeclaration v target then none else some target.val
+        | none => none
+      | none => none
+  | .step (.deref c) _ =>
+      match v.analysis.referenceOwners[c] with
+      | some owner => match (v.core.structural.get owner).reference.target with
+        | some target => if integerDeclaration v target then none else some target.val
+        | none => none
+      | none => none
+  | _ => none
+
+def collectionHeadDecl (v : IR.BehavioralStructural.Validated k)
+    (varElem : Vector (Option Nat) n) (liveOwner : Option Nat) : Expression.Collection k n → Option Nat
+  | .set s => setHeadDecl v varElem liveOwner s
+  | .step (.child ch) _ => if integerDeclaration v ch then none else some ch.val
+  | .step (.deref c) _ =>
+      match v.analysis.referenceOwners[c] with
+      | some owner => match (v.core.structural.get owner).reference.target with
+        | some target => if integerDeclaration v target then none else some target.val
+        | none => none
+      | none => none
+  | _ => none
+
 def isRootSingleton (v : IR.BehavioralStructural.Validated k) (c : Fin k) : Bool :=
   !integerDeclaration v c &&
   (v.core.structural.get c).parent == some v.core.structural.root &&
@@ -162,45 +209,56 @@ def singletonStepDecl (v : IR.BehavioralStructural.Validated k)
       else none
 
 structure SingletonPass (k : Nat) where
-  set : {n : Nat} → Expression.Ranges.Context n → Option Nat → SetExpr k n → SingletonDecl k
-  collection : {n : Nat} → Expression.Ranges.Context n → Option Nat → Expression.Collection k n → SingletonDecl k
+  set : {n : Nat} → Expression.Ranges.Context n → Vector (Option (Option Nat)) n → Option Nat → SetExpr k n → SingletonDecl k
+  collection : {n : Nat} → Expression.Ranges.Context n → Vector (Option (Option Nat)) n → Option Nat → Expression.Collection k n → SingletonDecl k
 
 def singletonEmpty (k : Nat) : SingletonPass k where
-  set _ _ _ := none
-  collection _ _ _ := none
+  set _ _ _ _ := none
+  collection _ _ _ _ := none
 
 -- [impl->req~compiler-behavioral-partial-lowering~1]
 def singletonStep (v : IR.BehavioralStructural.Validated k) (next : SingletonPass k) : SingletonPass k where
-  set estimates liveOwner a := match a with
+  set estimates varSingle liveOwner a := match a with
     | .empty => none
     | .this => liveOwnerDecl k liveOwner
     | .root => some (some v.core.structural.root)
-    | .var i => if estimates[i].minBudget == 1 && estimates[i].budget == 1 then some none else none
+    | .var i =>
+        match singletonDeclOf k varSingle[i] with
+        | some od => some od
+        | none => if estimates[i].minBudget == 1 && estimates[i].budget == 1 then some none else none
     | .extent d =>
         if d == v.core.structural.root || isRootSingleton v d then some (some d) else none
     | .union _ _ | .inter _ _ | .diff _ _ => none
-    | .step st a => singletonStepDecl v st (next.set estimates liveOwner a)
+    | .step st a => singletonStepDecl v st (next.set estimates varSingle liveOwner a)
     | .thisStep st => singletonStepDecl v st (liveOwnerDecl k liveOwner)
-  collection estimates liveOwner a := match a with
-    | .set a => next.set estimates liveOwner a
+  collection estimates varSingle liveOwner a := match a with
+    | .set a => next.set estimates varSingle liveOwner a
     | .literal _ | .integer _ => some none
     | .extreme _ a =>
-        match next.collection estimates liveOwner a with
+        match next.collection estimates varSingle liveOwner a with
         | some _ => some none
         | none => none
     | .union _ _ | .inter _ _ | .diff _ _ => none
-    | .step st a => singletonStepDecl v st (next.collection estimates liveOwner a)
+    | .step st a => singletonStepDecl v st (next.collection estimates varSingle liveOwner a)
     | .ofType d a =>
-        match next.collection estimates liveOwner a with
+        match next.collection estimates varSingle liveOwner a with
         | some (some e) => if d ∈ v.analysis.ancestors[e] then some (some e) else none
         | _ => none
     | .ite _ a b =>
-        match next.collection estimates liveOwner a, next.collection estimates liveOwner b with
+        match next.collection estimates varSingle liveOwner a, next.collection estimates varSingle liveOwner b with
         | some (some da), some (some db) => some (if da == db then some da else none)
         | some _, some _ => some none
         | _, _ => none
 
 def singletonAt (v : IR.BehavioralStructural.Validated k) : Nat → SingletonPass k :=
   Nat.rec (singletonEmpty k) (fun _ next => singletonStep v next)
+
+def singletonRaw (v : IR.BehavioralStructural.Validated k) (fuel : Nat)
+    (estimates : Expression.Ranges.Context n) (varSingle : Vector (Option (Option Nat)) n)
+    (liveOwner : Option Nat) (d : Expression.Collection k n)
+    (estimate : Expression.Ranges.CollectionEstimate) : Option (Option Nat) :=
+  match (singletonAt v fuel).collection estimates varSingle liveOwner d with
+  | some od => singletonDeclToRaw (some od)
+  | none => if estimate.minBudget == 1 && estimate.budget == 1 then some none else none
 
 end ClaferCompiler.Backend.Alloy.Behavioral.Full.LetAnalysis

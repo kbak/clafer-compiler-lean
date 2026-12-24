@@ -244,13 +244,19 @@ theorem finally_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
       ((p.Holds s w τ e t lets ∧ ¬ p.Holds s w τ e (t + 1) lets) → a.defined.Holds s w τ e t lets) :=
   Encoding.atEnd_meaning s w τ e p a.defined hp ha.defined t lets
 
-theorem letBind_built (value : Rel) (ha : Built a) : Built (letBind value a) :=
-  ⟨⟨.let_ value ha.truth.raw, .let_ value ha.truth.positive, .let_ value ha.truth.negative⟩,
-    .let_ value ha.defined⟩
+theorem letBind_built (value : Rel) (ha : Built a) : Built (letBind value a) := by
+  refine ⟨⟨.let_ value ha.truth.raw, .let_ value ha.truth.positive, .let_ value ha.truth.negative⟩, ?_⟩
+  change (if knownTrue a.defined then Formula.truth else Formula.let_ value a.defined).Built
+  split
+  · exact .truth
+  · exact .let_ value ha.defined
 
-theorem singletonCapture_built (domain : Rel) (ha : Built a) : Built (singletonCapture domain a) :=
-  ⟨⟨.exists_ domain ha.truth.raw, .exists_ domain ha.truth.positive, .exists_ domain ha.truth.negative⟩,
-    .exists_ domain ha.defined⟩
+theorem singletonCapture_built (domain : Rel) (ha : Built a) : Built (singletonCapture domain a) := by
+  refine ⟨⟨.exists_ domain ha.truth.raw, .exists_ domain ha.truth.positive, .exists_ domain ha.truth.negative⟩, ?_⟩
+  change (if knownTrue a.defined then Formula.truth else Formula.exists_ domain a.defined).Built
+  split
+  · exact .truth
+  · exact .exists_ domain ha.defined
 
 /-- Selection is made at the capture time. The generated continuation uses the
 selected syntax; frozen-alias representation discharges persistence separately. -/
