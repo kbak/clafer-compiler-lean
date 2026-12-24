@@ -2,6 +2,7 @@ module
 
 public import ClaferCompiler.Correctness.Behavioral.Full.CompilerCommands
 public import ClaferCompiler.Correctness.Behavioral.Full.CompilerModifiers
+public import ClaferCompiler.Correctness.Behavioral.Full.StaticFinality
 public import ClaferCompiler.Correctness.Behavioral.Full.CompilerDefined
 public import ClaferCompiler.Correctness.Behavioral.Full.CompilerSourceTransport
 public import ClaferCompiler.Correctness.Behavioral.Full.StructureDefined
@@ -134,10 +135,11 @@ theorem compiled_sound (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
   have shape := (validateBounds_properties _ _ out.bounds).1
   have generated := sat
   rw [out.module_eq] at generated
-  have modifiers := (rep.modifiers_source b fuel p primitive capacity shape model states valid
-    r.model.modifiers out.primitive_modifiers out.modifiers out.modifiers_lowered).mp
-      (fun f member => (generated.2.2.2.2.1 f (by
-        simp only [generatedModule, List.mem_append]; exact Or.inr member)).2)
+  have modifiers := rep.compiled_modifiers_sound b fuel p primitive capacity shape model states valid
+    r.model.modifiers (out.declarations target sat) (out.livenessFacts target sat)
+    out.primitive_modifiers out.modifiers out.modifiers_lowered
+    (fun f member => (generated.2.2.2.2.1 f (by
+      simp only [generatedModule, List.mem_append]; exact Or.inr member)).2)
   exact ⟨decoded, read, (sourceResult_iff _ _ _).mpr
     ⟨(sourceModel_satisfies _ _ _).mpr ⟨valid, modifiers, constraintCommand.1⟩, constraintCommand.2⟩⟩
 
@@ -160,23 +162,28 @@ theorem compiled_complete_of_defined (r : Request k) (b : Bounds) (fuel : Nat) (
   obtain ⟨rep, model⟩ := encoded_modelRows r.model.structural b p primitive shape source fit valid
   obtain ⟨_, _, _, states, _⟩ := encode_structural_complete r.model.structural p primitive shape source
     b.bitwidth b.objects fit.structural valid
-  have modifiers := (rep.modifiers_source b fuel p primitive fit.structural.capacity shape model states valid
-    r.model.modifiers out.primitive_modifiers out.modifiers out.modifiers_lowered).mpr sourceModifiers
+  have modifiers := rep.compiled_modifiers_complete b fuel p primitive fit.structural.capacity shape model states valid
+    r.model.modifiers out.primitive_modifiers out.modifiers out.modifiers_lowered sourceModifiers
   obtain ⟨constraints, command⟩ := encoded_constraints_command r b fuel c out p primitive source fit satisfies
   obtain ⟨declarations, scopes, fields, structuralFacts⟩ := encode_full_structure r.model.structural p primitive
     shape source b fit.structural fit.scopes valid
+  have staticDecls := encode_declarations_schemaFor r.model.structural r.model.modifiers p source
+    declarations fit.structural.ordinary valid sourceModifiers
   unfold Lasso.Satisfies
   rw [out.module_eq]
   refine ⟨encode_fits fit out.kind out.body, ?_⟩
-  refine ⟨?_, ?_, declarations, scopes, ?_, commandDefined, command, fields⟩
+  refine ⟨?_, ?_, staticDecls, scopes, ?_, commandDefined, command, fields⟩
   · rw [← out.module_eq]; exact c.module.typed
   · rw [← out.module_eq]; exact c.module.bounded
   · intro f member
-    change f ∈ (_ ++ out.constraints) ++ out.modifiers at member
+    change f ∈ (((_ ++ staticLivenessFacts r.model.structural r.model.modifiers) ++ out.constraints) ++ out.modifiers) at member
     rcases List.mem_append.mp member with member | member
     · rcases List.mem_append.mp member with member | member
-      · have holds := structuralFacts f member
-        exact ⟨structuralFacts_defined_of_holds r.model.structural b f member holds, holds⟩
+      · rcases List.mem_append.mp member with member | member
+        · have holds := structuralFacts f member
+          exact ⟨structuralFacts_defined_of_holds r.model.structural b f member holds, holds⟩
+        · exact ⟨staticLivenessFacts_defined r.model.structural r.model.modifiers _ _ _ _ _ f member,
+            rep.staticLivenessFacts_complete r.model.modifiers p b.bitwidth valid sourceModifiers f member⟩
       · exact ⟨defined f (List.mem_append_left _ member), constraints f member⟩
     · exact ⟨defined f (List.mem_append_right _ member), modifiers f member⟩
 

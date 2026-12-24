@@ -1,6 +1,7 @@
 module
 
 public import ClaferCompiler.Backend.Alloy.Behavioral.Full.Expressions
+public import ClaferCompiler.Backend.Alloy.Behavioral.Full.StaticFinality
 public import ClaferCompiler.Backend.Alloy.Behavioral.Compile
 public import ClaferCompiler.IR.Behavioral.ModifierLowering
 
@@ -135,15 +136,16 @@ def compile (r : Request k) (b : Bounds) (fuel : Nat) : Except IR.Structural.Dia
   validateBounds v b
   validateModifiers v r.model.modifiers
   let constraints ← r.model.constraints.mapM (constraint v b fuel)
-  let modifiers ← (IR.Behavioral.ModifierLowering.obligations v r.model.modifiers).mapM
+  let modifiers ← (compiledObligations v r.model.modifiers).mapM
       fun (where_, body) => attached v b fuel (placement v where_) body
   let (kind, body) ← match r.command with
     | .check i => do pure (.check, ← constraint v b fuel r.model.assertions[i])
     | .run scenario => do pure (.run, Expressions.all (← scenario.mapM (constraint v b fuel)))
   let raw : Temporal.Module := {
-    schema := schema v
+    schema := schemaFor v r.model.modifiers
     facts := identityFacts v ++ boundFacts v b ++
-      (stateFacts v ++ [reachabilityFact v b.objects]).map (.unary .always) ++ constraints ++ modifiers
+      (stateFacts v ++ [reachabilityFact v b.objects]).map (.unary .always) ++
+      staticLivenessFacts v r.model.modifiers ++ constraints ++ modifiers
     command := ⟨kind, body, scopes v b, b.bitwidth, b.minSteps, b.maxSteps⟩ }
   match Temporal.check raw with
   | .error .unsupportedBounds => throw (error "behavioral.target-bounds")
