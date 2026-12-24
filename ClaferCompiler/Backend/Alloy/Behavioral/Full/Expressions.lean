@@ -1,6 +1,7 @@
 module
 
 public import ClaferCompiler.Backend.Alloy.Behavioral.Full.Integers
+public import ClaferCompiler.Backend.Alloy.Behavioral.Full.LetAnalysis
 
 @[expose] public section
 namespace ClaferCompiler.Backend.Alloy.Behavioral.Full
@@ -9,17 +10,63 @@ open IR.Behavioral
 
 abbrev Result (α : Type) := Except IR.Structural.Diagnostic α
 
+def pushVec (v : Vector α n) (x : α) : Vector α (n + 1) :=
+  Vector.ofFn fun i => if h : i.val = 0 then x else v[(⟨i.val - 1, by omega⟩ : Fin n)]
+
+abbrev pushBool (v : Vector Bool n) (x : Bool) : Vector Bool (n + 1) :=
+  pushVec v x
+
 structure Context (n : Nat) where
   lexical : Behavioral.Context n
   estimates : Expression.Ranges.Context n
+  varRigid : Vector Bool n := Vector.replicate n true
+  varSingle : Vector (Option (Option Nat)) n := Vector.replicate n none
+  varElem : Vector (Option Nat) n := Vector.replicate n none
+  letRigid : List Bool := []
+  liveOwner : Option Nat := none
 
-def Context.push (c : Context n) (r : Temporal.Rel) (estimate : Expression.Ranges.CollectionEstimate) : Context (n + 1) :=
-  ⟨c.lexical.push r, Expression.Ranges.push c.estimates estimate⟩
+def Context.push (c : Context n) (r : Temporal.Rel) (estimate : Expression.Ranges.CollectionEstimate)
+    (rigid : Bool := true) (single : Option (Option Nat) := none)
+    (elem : Option Nat := none) : Context (n + 1) :=
+  { lexical := c.lexical.push r
+    estimates := Expression.Ranges.push c.estimates estimate
+    varRigid := pushBool c.varRigid rigid
+    varSingle := pushVec c.varSingle single
+    varElem := pushVec c.varElem elem
+    letRigid := c.letRigid
+    liveOwner := c.liveOwner }
+
+def Context.enterLet (c : Context n) (estimate : Expression.Ranges.CollectionEstimate)
+    (rigid : Bool) (single : Option (Option Nat) := none)
+    (elem : Option Nat := none) : Context (n + 1) :=
+  { lexical := (c.lexical.shiftLet 1).push (.letVar 0)
+    estimates := Expression.Ranges.push c.estimates estimate
+    varRigid := pushBool c.varRigid rigid
+    varSingle := pushVec c.varSingle single
+    varElem := pushVec c.varElem elem
+    letRigid := rigid :: c.letRigid
+    liveOwner := c.liveOwner }
+
+def Context.enterTemporal (c : Context n) (rootId : Nat) : Context n :=
+  { c with
+    liveOwner := if c.liveOwner == some rootId then some rootId else none
+    varSingle := Vector.ofFn fun i => match c.varSingle[i] with
+      | none => none
+      | some none => some none
+      | some (some id) => some (if id == rootId then some rootId else none)
+    varElem := Vector.ofFn fun i => if c.varElem[i] == some rootId then some rootId else none }
+
 def Context.close (c : Context n) : Context 0 :=
-  ⟨⟨c.lexical.this, Fin.elim0, c.lexical.aliases⟩, #v[]⟩
+  { lexical := ⟨c.lexical.this, Fin.elim0, c.lexical.aliases⟩
+    estimates := #v[]
+    varRigid := #v[]
+    varSingle := #v[]
+    varElem := #v[]
+    letRigid := c.letRigid
+    liveOwner := c.liveOwner }
 
 def Context.shift (c : Context n) (amount : Nat) : Context n :=
-  ⟨c.lexical.shift amount, c.estimates⟩
+  { c with lexical := c.lexical.shift amount }
 
 -- [impl->req~compiler-behavioral-partial-lowering~1]
 /-- Integer literals outside the proved domain interval cannot be captured.
@@ -31,9 +78,18 @@ def Context.captureAliases (c : Context n) (range : IR.Expr.Interval) : List Tem
 
 def Context.extend (c : Context n) (xs : Vector Temporal.Rel arity)
     (estimate : Expression.Ranges.CollectionEstimate) : Context (n + arity) :=
-  ⟨⟨c.lexical.this, fun i => if h : i.val < arity then xs[i.val]
+  { lexical := ⟨c.lexical.this, fun i => if h : i.val < arity then xs[i.val]
       else c.lexical.lookup ⟨i.val - arity, by omega⟩,
-    c.lexical.aliases⟩, Expression.Ranges.extend c.estimates arity estimate⟩
+    c.lexical.aliases⟩
+    estimates := Expression.Ranges.extend c.estimates arity estimate
+    varRigid := Vector.ofFn fun i => if h : i.val < arity then true
+      else c.varRigid[(⟨i.val - arity, by omega⟩ : Fin n)]
+    varSingle := Vector.ofFn fun i => if h : i.val < arity then some none
+      else c.varSingle[(⟨i.val - arity, by omega⟩ : Fin n)]
+    varElem := Vector.ofFn fun i => if h : i.val < arity then none
+      else c.varElem[(⟨i.val - arity, by omega⟩ : Fin n)]
+    letRigid := c.letRigid
+    liveOwner := c.liveOwner }
 
 def all (ps : List Temporal.Formula) : Temporal.Formula := ps.foldr (.binary .conj) .truth
 
@@ -181,7 +237,12 @@ def lowerStep (v : IR.BehavioralStructural.Validated k) (b : Expression.Ranges.I
     | .inContext d a =>
       let domain ← next.set c d
       let shifted := c.shift 1
-      let body ← next.formula { shifted with lexical := { shifted.lexical with this := .var 0 } } a
+      let bodyOwner := match d with
+        | .extent owner => if Full.integerDeclaration v owner then none else some owner.val
+        | _ => none
+      let body ← next.formula { shifted with
+        lexical := { shifted.lexical with this := .var 0 }
+        liveOwner := bodyOwner } a
       return Partial.atom (.all domain body.defined) (.all domain body.truth.raw)
     | .count q arity disjoint d a =>
       let estimate ← collectionEstimate b fuel c d
@@ -203,32 +264,54 @@ def lowerStep (v : IR.BehavioralStructural.Validated k) (b : Expression.Ranges.I
     | .iff a d => return Partial.equivalence (← next.formula c a) (← next.formula c d)
     | .xor a d => return Partial.exclusiveOr (← next.formula c a) (← next.formula c d)
     | .ite cond a d => return Partial.conditional (← next.formula c cond) (← next.formula c a) (← next.formula c d)
-    | .next a => return Partial.next (parentPresent v c) (← next.formula c a)
-    | .eventually a => return Partial.eventually (parentPresent v c) (← next.formula c a)
-    | .always a => return Partial.always (parentPresent v c) (← next.formula c a)
-    | .strongUntil a d => return Partial.strongUntil (parentPresent v c) (← next.formula c a) (← next.formula c d)
-    | .weakUntil a d => return Partial.weakUntil (parentPresent v c) (← next.formula c a) (← next.formula c d)
-    | .previous a => return Partial.previous (parentPresent v c) (← next.formula c a)
-    | .weakPrevious a => return Partial.weakPrevious (parentPresent v c) (← next.formula c a)
-    | .once a => return Partial.once (parentPresent v c) (← next.formula c a)
-    | .historically a => return Partial.historically (parentPresent v c) (← next.formula c a)
-    | .since a d => return Partial.since (parentPresent v c) (← next.formula c a) (← next.formula c d)
-    | .triggered a d => return Partial.triggered (parentPresent v c) (← next.formula c a) (← next.formula c d)
+    | .next a => return Partial.next (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .eventually a => return Partial.eventually (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .always a => return Partial.always (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .strongUntil a d =>
+      let tc := c.enterTemporal v.core.structural.root.val
+      return Partial.strongUntil (parentPresent v c) (← next.formula tc a) (← next.formula tc d)
+    | .weakUntil a d =>
+      let tc := c.enterTemporal v.core.structural.root.val
+      return Partial.weakUntil (parentPresent v c) (← next.formula tc a) (← next.formula tc d)
+    | .previous a => return Partial.previous (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .weakPrevious a => return Partial.weakPrevious (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .once a => return Partial.once (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .historically a => return Partial.historically (parentPresent v c) (← next.formula (c.enterTemporal v.core.structural.root.val) a)
+    | .since a d =>
+      let tc := c.enterTemporal v.core.structural.root.val
+      return Partial.since (parentPresent v c) (← next.formula tc a) (← next.formula tc d)
+    | .triggered a d =>
+      let tc := c.enterTemporal v.core.structural.root.val
+      return Partial.triggered (parentPresent v c) (← next.formula tc a) (← next.formula tc d)
     | .initially a => return Partial.initially (present v c) (← next.formula c a)
     | .finally a => return Partial.finally (present v c) (← next.formula c a)
     | .quant q d a =>
       let estimate ← collectionEstimate b fuel c d
       let domain ← next.collection c d
+      let elemHead := LetAnalysis.collectionHeadDecl v c.varElem c.liveOwner d
+      let elemSingle := some elemHead
       partialMapM domain fun relation => do
-        let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate)) a
-        let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate)) a
+        let one ← next.formula ((c.shift 1).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
+        let two ← next.formula ((c.shift 2).push (.var 0) (Expression.Ranges.singleton estimate) true elemSingle elemHead) a
         return Partial.quantify q relation .truth one two
     | .letSet d a =>
       let estimate ← collectionEstimate b fuel c d
       let domain ← next.collection c d
+      let elemHead := LetAnalysis.collectionHeadDecl v c.varElem c.liveOwner d
+      let singleRaw := LetAnalysis.singletonRaw v fuel c.estimates c.varSingle c.liveOwner d estimate
       partialMapM domain fun relation =>
-        partialMapM (Value.capture (c.captureAliases estimate.values) relation estimate.budget) fun frozen =>
-          next.formula (c.push frozen estimate) a
+        if LetAnalysis.isRigid k c.letRigid relation then do
+          let body ← next.formula (c.enterLet estimate true singleRaw elemHead) a
+          return Partial.letBind relation body
+        else if !(LetAnalysis.varUsedAt k fuel).formula false 0 a then do
+          let body ← next.formula (c.enterLet estimate false singleRaw elemHead) a
+          return Partial.letBind relation body
+        else if singleRaw.isSome then do
+          let body ← next.formula ((c.shift 1).push (.var 0) estimate true singleRaw elemHead) a
+          return Partial.singletonCapture relation body
+        else
+          partialMapM (Value.capture (c.captureAliases estimate.values) relation estimate.budget) fun frozen =>
+            next.formula (c.push frozen estimate true none elemHead) a
 
 /-- Traversal exhaustion remains an explicit unsupported diagnostic. Public
 compilation supplies an erased proof that the executable traversal budget

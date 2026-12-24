@@ -31,7 +31,7 @@ theorem set_bound (hb : InputsBound v b σ R) (hρ : EnvironmentBound b Γ R ρ)
     CollectionBound R r ((setExpr a).eval (Sets.model v) σ ρ t) := by
   induction h with
   | empty => exact CollectionBound.empty
-  | this => exact hρ.this.subset (fun _ hx => hx.1)
+  | this => exact hρ.this.subset_relaxed (fun _ hx => hx.1)
   | root => exact hb.root
   | var => exact hρ.lookup _
   | extent allowed _ => exact hb.extents _ allowed t

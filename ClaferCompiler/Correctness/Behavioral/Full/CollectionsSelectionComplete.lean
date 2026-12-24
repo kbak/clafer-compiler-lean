@@ -8,29 +8,29 @@ public import ClaferCompiler.Correctness.StructuralRelations
 namespace ClaferCompiler.Correctness.Behavioral.Full
 open Backend.Alloy.Temporal
 namespace Selection
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
   {entry domain seen : Rel} {state initial : State} {aliases : List Rel} {budget : Nat}
   {row : List Atom}
 
 /-- The accumulated rows are the disjoint singleton observations already
 selected, all inside the domain. This invariant records no formula truth. -/
 structure Invariant (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (t : Nat)
-    (domain : Rel) (state : State) : Prop where
+    (domain : Rel) (state : State) (lets : LetEnv := []) : Prop where
   term : state.2.Term
   terms : ∀ entry ∈ state.1, entry.Term
-  singleton : ∀ entry ∈ state.1, ∃ row, (entry.eval s w τ e t).eraseDups = [row]
-  disjoint : state.1.Pairwise (fun a b => ∀ row ∈ a.eval s w τ e t, row ∉ b.eval s w τ e t)
-  rows : ∀ row, row ∈ state.2.eval s w τ e t ↔ ∃ entry ∈ state.1, row ∈ entry.eval s w τ e t
-  subset : ∀ row ∈ state.2.eval s w τ e t, row ∈ domain.eval s w τ e t
-  card : (state.2.eval s w τ e t).toFinset.card = state.1.length
+  singleton : ∀ entry ∈ state.1, ∃ row, (entry.eval s w τ e t lets).eraseDups = [row]
+  disjoint : state.1.Pairwise (fun a b => ∀ row ∈ a.eval s w τ e t lets, row ∉ b.eval s w τ e t lets)
+  rows : ∀ row, row ∈ state.2.eval s w τ e t lets ↔ ∃ entry ∈ state.1, row ∈ entry.eval s w τ e t lets
+  subset : ∀ row ∈ state.2.eval s w τ e t lets, row ∈ domain.eval s w τ e t lets
+  card : (state.2.eval s w τ e t lets).toFinset.card = state.1.length
 
-theorem singleton_rows (h : (entry.eval s w τ e t).eraseDups = [row]) (other : List Atom) :
-    other ∈ entry.eval s w τ e t ↔ other = row := by
+theorem singleton_rows (h : (entry.eval s w τ e t lets).eraseDups = [row]) (other : List Atom) :
+    other ∈ entry.eval s w τ e t lets ↔ other = row := by
   rw [← List.mem_eraseDups, h, List.mem_singleton]
 
-theorem eligible_row (hp : Eligible s w τ e t domain state.2 entry) :
-    ∃ row, (entry.eval s w τ e t).eraseDups = [row] ∧
-      row ∈ domain.eval s w τ e t ∧ row ∉ state.2.eval s w τ e t := by
+theorem eligible_row (hp : Eligible s w τ e t domain state.2 entry lets) :
+    ∃ row, (entry.eval s w τ e t lets).eraseDups = [row] ∧
+      row ∈ domain.eval s w τ e t lets ∧ row ∉ state.2.eval s w τ e t lets := by
   obtain ⟨row, hr⟩ := List.length_eq_one_iff.mp hp.1
   have member := (singleton_rows hr row).mpr rfl
   refine ⟨row, hr, hp.2.1 row member, ?_⟩
@@ -40,20 +40,20 @@ theorem eligible_row (hp : Eligible s w τ e t domain state.2 entry) :
   exact (singleton_rows hr other).mp ho ▸ hs
 
 theorem union_singleton (hi : seen.Term) (he : entry.Term)
-    (hr : (entry.eval s w τ e t).eraseDups = [row]) :
-    ((seen.union entry).eval s w τ e t).toFinset = insert row (seen.eval s w τ e t).toFinset := by
+    (hr : (entry.eval s w τ e t lets).eraseDups = [row]) :
+    ((seen.union entry).eval s w τ e t lets).toFinset = insert row (seen.eval s w τ e t lets).toFinset := by
   ext other
   rw [Rel.eval_union hi he]
   simp only [List.mem_toFinset, List.mem_eraseDups, List.mem_append, Finset.mem_insert]
   rw [singleton_rows hr]
   exact or_comm
 
-theorem insert_invariant (hi : Invariant s w τ e t domain state) (he : entry.Term)
-    (hp : Eligible s w τ e t domain state.2 entry) :
-    Invariant s w τ e t domain (entry :: state.1, state.2.union entry) := by
+theorem insert_invariant (hi : Invariant s w τ e t domain state lets) (he : entry.Term)
+    (hp : Eligible s w τ e t domain state.2 entry lets) :
+    Invariant s w τ e t domain (entry :: state.1, state.2.union entry) lets := by
   obtain ⟨row, hr, _, fresh⟩ := eligible_row hp
-  have hu (other : List Atom) : other ∈ (state.2.union entry).eval s w τ e t ↔
-      other ∈ state.2.eval s w τ e t ∨ other ∈ entry.eval s w τ e t := by
+  have hu (other : List Atom) : other ∈ (state.2.union entry).eval s w τ e t lets ↔
+      other ∈ state.2.eval s w τ e t lets ∨ other ∈ entry.eval s w τ e t lets := by
     rw [Rel.eval_union hi.term he]
     simp
   refine ⟨.union hi.term he, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -82,12 +82,12 @@ theorem insert_invariant (hi : Invariant s w τ e t domain state) (he : entry.Te
   · rw [union_singleton hi.term he hr, Finset.card_insert_of_notMem (by simpa using fresh)]
     simpa using hi.card
 
-theorem room_of_bound (hi : Invariant s w τ e t domain state) (he : entry.Term)
-    (hp : Eligible s w τ e t domain state.2 entry)
-    (bound : (domain.eval s w τ e t).toFinset.card ≤ budget) : state.1.length < budget := by
+theorem room_of_bound (hi : Invariant s w τ e t domain state lets) (he : entry.Term)
+    (hp : Eligible s w τ e t domain state.2 entry lets)
+    (bound : (domain.eval s w τ e t lets).toFinset.card ≤ budget) : state.1.length < budget := by
   have hn := insert_invariant hi he hp
-  have subset : ((state.2.union entry).eval s w τ e t).toFinset ⊆
-      (domain.eval s w τ e t).toFinset := by
+  have subset : ((state.2.union entry).eval s w τ e t lets).toFinset ⊆
+      (domain.eval s w τ e t lets).toFinset := by
     intro row hr
     exact List.mem_toFinset.mpr (hn.subset row (List.mem_toFinset.mp hr))
   have hcard := (Finset.card_le_card subset).trans bound
@@ -95,15 +95,15 @@ theorem room_of_bound (hi : Invariant s w τ e t domain state) (he : entry.Term)
   simpa using hcard
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
-theorem select_complete (hi : Invariant s w τ e t domain state) (he : entry.Term)
-    (bound : (domain.eval s w τ e t).toFinset.card ≤ budget) :
-    ∃ next, select s w τ e t domain budget state entry = some next ∧
-      Invariant s w τ e t domain next ∧
-      (∀ row ∈ state.2.eval s w τ e t, row ∈ next.2.eval s w τ e t) ∧
-      (∀ row, (entry.eval s w τ e t).eraseDups = [row] →
-        row ∈ domain.eval s w τ e t → row ∈ next.2.eval s w τ e t) := by
+theorem select_complete (hi : Invariant s w τ e t domain state lets) (he : entry.Term)
+    (bound : (domain.eval s w τ e t lets).toFinset.card ≤ budget) :
+    ∃ next, select s w τ e t domain budget state entry lets = some next ∧
+      Invariant s w τ e t domain next lets ∧
+      (∀ row ∈ state.2.eval s w τ e t lets, row ∈ next.2.eval s w τ e t lets) ∧
+      (∀ row, (entry.eval s w τ e t lets).eraseDups = [row] →
+        row ∈ domain.eval s w τ e t lets → row ∈ next.2.eval s w τ e t lets) := by
   classical
-  by_cases hp : Eligible s w τ e t domain state.2 entry
+  by_cases hp : Eligible s w τ e t domain state.2 entry lets
   · have room := room_of_bound hi he hp bound
     refine ⟨(entry :: state.1, state.2.union entry), by simp [select, hp, room],
       insert_invariant hi he hp, ?_, ?_⟩
@@ -124,14 +124,14 @@ theorem select_complete (hi : Invariant s w τ e t domain state) (he : entry.Ter
     · intro all
       exact fresh (all row ((singleton_rows hr row).mpr rfl))
 
-theorem run_complete (hi : Invariant s w τ e t domain initial)
+theorem run_complete (hi : Invariant s w τ e t domain initial lets)
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (bound : (domain.eval s w τ e t).toFinset.card ≤ budget) :
-    ∃ final, run s w τ e t domain budget aliases (some initial) = some final ∧
-      Invariant s w τ e t domain final ∧
-      (∀ row ∈ initial.2.eval s w τ e t, row ∈ final.2.eval s w τ e t) ∧
-      (∀ entry ∈ aliases, ∀ row, (entry.eval s w τ e t).eraseDups = [row] →
-        row ∈ domain.eval s w τ e t → row ∈ final.2.eval s w τ e t) := by
+    (bound : (domain.eval s w τ e t lets).toFinset.card ≤ budget) :
+    ∃ final, run s w τ e t domain budget aliases (some initial) lets = some final ∧
+      Invariant s w τ e t domain final lets ∧
+      (∀ row ∈ initial.2.eval s w τ e t lets, row ∈ final.2.eval s w τ e t lets) ∧
+      (∀ entry ∈ aliases, ∀ row, (entry.eval s w τ e t lets).eraseDups = [row] →
+        row ∈ domain.eval s w τ e t lets → row ∈ final.2.eval s w τ e t lets) := by
   induction aliases generalizing initial with
   | nil => exact ⟨initial, rfl, hi, fun _ h => h, by simp⟩
   | cons entry aliases ih =>
@@ -141,14 +141,14 @@ theorem run_complete (hi : Invariant s w τ e t domain initial)
       (fun value hv => terms value (List.mem_cons_of_mem _ hv))
     refine ⟨final, ?_, hfinal, fun row hr => mono' row (mono row hr), ?_⟩
     · change run s w τ e t domain budget aliases
-        ((some initial).bind fun state => select s w τ e t domain budget state entry) = some final
+        ((some initial).bind fun state => select s w τ e t domain budget state entry lets) lets = some final
       simpa only [Option.bind_some, hs] using hf
     · intro value hv row hr hd
       rcases List.mem_cons.mp hv with rfl | hv
       · exact mono' row (covered row hr hd)
       · exact covered' value hv row hr hd
 
-theorem empty_invariant (domain : Rel) : Invariant s w τ e t domain ([], .empty .unary) := by
+theorem empty_invariant (domain : Rel) : Invariant s w τ e t domain ([], .empty .unary) lets := by
   refine ⟨.empty _, by simp, by simp, by simp, ?_, ?_, rfl⟩
   · intro row
     change row ∈ ([] : Relation) ↔ _
@@ -161,24 +161,24 @@ theorem empty_invariant (domain : Rel) : Invariant s w τ e t domain ([], .empty
 is defined. Alias duplication does not consume budget or duplicate members. -/
 theorem selections_complete (aliases : List Rel) (domain : Rel) (budget : Nat)
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ row ∈ domain.eval s w τ e t,
-      ∃ entry ∈ aliases, (entry.eval s w τ e t).eraseDups = [row])
-    (bound : (domain.eval s w τ e t).toFinset.card ≤ budget) :
+    (cover : ∀ row ∈ domain.eval s w τ e t lets,
+      ∃ entry ∈ aliases, (entry.eval s w τ e t lets).eraseDups = [row])
+    (bound : (domain.eval s w τ e t lets).toFinset.card ≤ budget) :
     ∃ selected, Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) selected ∧
-      selected.length = (domain.eval s w τ e t).toFinset.card ∧
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) selected lets ∧
+      selected.length = (domain.eval s w τ e t lets).toFinset.card ∧
       (∀ entry ∈ selected, entry.Term) ∧
-      (∀ row, row ∈ (Backend.Alloy.Behavioral.Full.union selected).eval s w τ e t ↔
-        row ∈ domain.eval s w τ e t) := by
+      (∀ row, row ∈ (Backend.Alloy.Behavioral.Full.union selected).eval s w τ e t lets ↔
+        row ∈ domain.eval s w τ e t lets) := by
   obtain ⟨final, hf, hi, _, hc⟩ := run_complete (empty_invariant (s := s) (w := w)
-    (τ := τ) (e := e) (t := t) domain) terms bound
-  have rows (row : List Atom) : row ∈ final.2.eval s w τ e t ↔ row ∈ domain.eval s w τ e t := by
+    (τ := τ) (e := e) (t := t) (lets := lets) domain) terms bound
+  have rows (row : List Atom) : row ∈ final.2.eval s w τ e t lets ↔ row ∈ domain.eval s w τ e t lets := by
     constructor
     · exact hi.subset row
     · intro hr
       obtain ⟨entry, he, single⟩ := cover row hr
       exact hc entry he row single hr
-  have cards : (final.2.eval s w τ e t).toFinset = (domain.eval s w τ e t).toFinset := by
+  have cards : (final.2.eval s w τ e t lets).toFinset = (domain.eval s w τ e t lets).toFinset := by
     ext row
     simp only [List.mem_toFinset, rows]
   refine ⟨final.1.reverse, ?_, ?_, ?_, ?_⟩
@@ -196,31 +196,31 @@ theorem selections_complete (aliases : List Rel) (domain : Rel) (budget : Nat)
 
 theorem selections_unique (aliases : List Rel) (domain : Rel) (budget : Nat)
     (ha : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) a)
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) a lets)
     (hb : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) b) : a = b := by
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) b lets) : a = b := by
   rw [selections_correct] at ha hb
   exact Option.some.inj (ha.symm.trans hb)
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem selections_cardinality (aliases : List Rel) (domain : Rel) (budget : Nat)
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ row ∈ domain.eval s w τ e t,
-      ∃ entry ∈ aliases, (entry.eval s w τ e t).eraseDups = [row])
-    (bound : (domain.eval s w τ e t).toFinset.card ≤ budget)
+    (cover : ∀ row ∈ domain.eval s w τ e t lets,
+      ∃ entry ∈ aliases, (entry.eval s w τ e t lets).eraseDups = [row])
+    (bound : (domain.eval s w τ e t lets).toFinset.card ≤ budget)
     (selected : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) chosen) :
-    chosen.length = (domain.eval s w τ e t).toFinset.card := by
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) chosen lets) :
+    chosen.length = (domain.eval s w τ e t lets).toFinset.card := by
   obtain ⟨complete, hc, hcard, _, _⟩ := selections_complete aliases domain budget terms cover bound
   exact selections_unique aliases domain budget selected hc ▸ hcard
 
 theorem capture_complete (aliases : List Rel) (domain : Rel) (budget : Nat)
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ row ∈ domain.eval s w τ e t,
-      ∃ entry ∈ aliases, (entry.eval s w τ e t).eraseDups = [row])
-    (bound : (domain.eval s w τ e t).toFinset.card ≤ budget) :
+    (cover : ∀ row ∈ domain.eval s w τ e t lets,
+      ∃ entry ∈ aliases, (entry.eval s w τ e t lets).eraseDups = [row])
+    (bound : (domain.eval s w τ e t lets).toFinset.card ≤ budget) :
     ∃ frozen, Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen := by
+      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen lets := by
   obtain ⟨chosen, hc, _, _, rows⟩ := selections_complete aliases domain budget terms cover bound
   refine ⟨Backend.Alloy.Behavioral.Full.union chosen, ?_⟩
   apply (Value.bind_meaning _ _ (Value.selections_built aliases domain budget) ?_).mpr
@@ -232,12 +232,12 @@ theorem capture_complete (aliases : List Rel) (domain : Rel) (budget : Nat)
     rw [hg.1]
     exact .equal _ _
 
-theorem run_none (aliases : List Rel) : run s w τ e t domain budget aliases none = none := by
+theorem run_none (aliases : List Rel) : run s w τ e t domain budget aliases none lets = none := by
   induction aliases with
   | nil => rfl
   | cons entry aliases ih => exact ih
 
-theorem select_members (h : select s w τ e t domain budget state entry = some next) :
+theorem select_members (h : select s w τ e t domain budget state entry lets = some next) :
     ∀ value ∈ next.1, value = entry ∨ value ∈ state.1 := by
   classical
   unfold select at h
@@ -249,7 +249,7 @@ theorem select_members (h : select s w τ e t domain budget state entry = some n
   · cases Option.some.inj h
     exact fun _ hv => Or.inr hv
 
-theorem run_members (h : run s w τ e t domain budget aliases (some initial) = some final) :
+theorem run_members (h : run s w τ e t domain budget aliases (some initial) lets = some final) :
     ∀ value ∈ final.1, value ∈ aliases ∨ value ∈ initial.1 := by
   induction aliases generalizing initial with
   | nil =>
@@ -257,8 +257,8 @@ theorem run_members (h : run s w τ e t domain budget aliases (some initial) = s
     exact fun _ hv => Or.inr hv
   | cons entry aliases ih =>
     change run s w τ e t domain budget aliases
-      (select s w τ e t domain budget initial entry) = some final at h
-    cases step : select s w τ e t domain budget initial entry with
+      (select s w τ e t domain budget initial entry lets) lets = some final at h
+    cases step : select s w τ e t domain budget initial entry lets with
     | none =>
       rw [step, run_none] at h
       contradiction
@@ -273,7 +273,7 @@ theorem run_members (h : run s w τ e t domain budget aliases (some initial) = s
 
 theorem selections_members (aliases : List Rel) (domain : Rel) (budget : Nat)
     (h : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) selected) :
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) selected lets) :
     ∀ entry ∈ selected, entry ∈ aliases := by
   rw [selections_correct, Option.map_eq_some_iff] at h
   obtain ⟨final, hf, rfl⟩ := h

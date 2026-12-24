@@ -8,7 +8,7 @@ namespace ClaferCompiler.Correctness.Behavioral.Full
 open Backend.Alloy.Temporal Backend.Alloy.Behavioral.Full
 
 namespace Extreme
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 def better (op : IR.Behavioral.Primitive.Extreme) (candidate other : Int) : Bool :=
   match op with | .minimum => other < candidate | .maximum => candidate < other
@@ -46,14 +46,14 @@ theorem integers_term (zs : List Int) : (union (zs.map Rel.integer)).Term :=
   union_term _ (by intro r hr; obtain ⟨z, _, rfl⟩ := List.mem_map.mp hr; exact .integer z) _ (.empty _)
 
 theorem integer_rows (labels : Fin o ↪ Nat) (z : Int) (fits : Backend.Alloy.fitsInt w z = true) :
-    Mixed.Unary (completionAtom labels) {Sum.inr z} ((Rel.integer z).eval s w τ e t) := by
+    Mixed.Unary (completionAtom labels) {Sum.inr z} ((Rel.integer z).eval s w τ e t lets) := by
   simpa [Rel.eval, Rel.integer, Rel.fold, RelAlgebra.step, relationAlgebra, fits] using
     Mixed.unary_singleton (f := completionAtom labels) (Sum.inr z)
 
 theorem integers_rows (labels : Fin o ↪ Nat) (zs : List Int)
     (fits : ∀ z ∈ zs, Backend.Alloy.fitsInt w z = true) :
     Mixed.Unary (completionAtom labels) (Sum.inr '' {z | z ∈ zs})
-      ((union (zs.map Rel.integer)).eval s w τ e t) := by
+      ((union (zs.map Rel.integer)).eval s w τ e t lets) := by
   intro row
   unfold union
   rw [union_rows _ (by intro r hr; obtain ⟨z, _, rfl⟩ := List.mem_map.mp hr; exact .integer z) _ (.empty _)]
@@ -76,15 +76,15 @@ theorem better_before (op : IR.Behavioral.Primitive.Extreme) (z q : Int) :
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem guard_meaning (labels : Fin o ↪ Nat) (op : IR.Behavioral.Primitive.Extreme)
     (range : IR.Expr.Interval) (fits : range.fits w = true)
-    (r : Rel) (term : r.Term) (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t))
+    (r : Rel) (term : r.Term) (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t lets))
     (bounds : ∀ z, Sum.inr z ∈ S → range.Contains z) (z : Int) (hz : range.Contains z) :
-    (guard op range r z).Holds s w τ e t ↔
+    (guard op range r z).Holds s w τ e t lets ↔
       S ⊆ completeIntegers.domain ∧ Sum.inr z ∈ S ∧
         ∀ q, Sum.inr q ∈ S → (SemanticsBridge.Behavioral.Primitive.extreme op).before z q := by
   have width : 0 < w ∧ w ≤ 16 := by
     simp only [IR.Expr.Interval.fits, decide_eq_true_eq] at fits
     exact ⟨fits.1, fits.2.1⟩
-  have forbiddenRows := integers_rows (s := s) (τ := τ) (e := e) (t := t) labels
+  have forbiddenRows := integers_rows (s := s) (τ := τ) (e := e) (t := t) (lets := lets) labels
     ((integerCandidates range).filter (better op z)) (fun q hq => range_fits range fits
       ((integerCandidates_member _ _).mp (List.mem_filter.mp hq).1))
   have inter := Mixed.unary_inter (completionAtom labels).injective term (integers_term _)
@@ -149,13 +149,13 @@ theorem select_singleton (op : IR.Behavioral.Primitive.Extreme) (S : Set (Comple
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem observation (labels : Fin o ↪ Nat) (op : IR.Behavioral.Primitive.Extreme)
     (range : IR.Expr.Interval) (fits : range.fits w = true)
-    (r : Rel) (term : r.Term) (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t))
+    (r : Rel) (term : r.Term) (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t lets))
     (bounds : ∀ z, Sum.inr z ∈ S → range.Contains z) :
     CollectionObservation s w τ e t (completionAtom labels)
-      ((SemanticsBridge.Behavioral.Primitive.extreme op).select completeIntegers S) (body op range r) := by
+      ((SemanticsBridge.Behavioral.Primitive.extreme op).select completeIntegers S) (body op range r) lets := by
   classical
   have finite := Mixed.unary_finite (completionAtom labels).injective rows
-  have emptyRows : Mixed.Unary (completionAtom labels) ∅ ((Rel.empty .unary).eval s w τ e t) := Mixed.unary_empty
+  have emptyRows : Mixed.Unary (completionAtom labels) ∅ ((Rel.empty .unary).eval s w τ e t lets) := Mixed.unary_empty
   refine ⟨body_built op range r, ?_, ?_⟩
   · rintro result ⟨g, member, holds⟩
     simp only [body, List.mem_cons, List.mem_map, Prod.mk.injEq] at member
@@ -183,7 +183,7 @@ theorem observation (labels : Fin o ↪ Nat) (op : IR.Behavioral.Primitive.Extre
 
 end Extreme
 namespace CollectionObservation
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- The concrete min/max lowering preserves empty results and the original
@@ -191,13 +191,13 @@ integer-domain failure. Its complete enumerated interval must fit, including
 candidates absent from the operand, as checked by range analysis. -/
 theorem extreme (labels : Fin o ↪ Nat) (op : IR.Behavioral.Primitive.Extreme)
     {source : Option (Set (Completion o))} {a : Value Rel}
-    (ha : CollectionObservation s w τ e t (completionAtom labels) source a)
+    (ha : CollectionObservation s w τ e t (completionAtom labels) source a lets)
     (range : IR.Expr.Interval) (fits : range.fits w = true)
     (bounds : ∀ S, source = some S → ∀ z, Sum.inr z ∈ S → range.Contains z) :
     CollectionObservation s w τ e t (completionAtom labels)
       (source.bind ((SemanticsBridge.Behavioral.Primitive.extreme op).select completeIntegers))
-      (collectionExtreme op range a) := by
-  change CollectionObservation s w τ e t _ _ (a.bind (Extreme.body op range))
+      (collectionExtreme op range a) lets := by
+  change CollectionObservation s w τ e t _ _ (a.bind (Extreme.body op range)) lets
   refine ⟨Value.bind_built a _ ha.built (Extreme.body_built op range), ?_, ?_⟩
   · intro result meaning
     obtain ⟨r, hr, bodyMeaning⟩ := (Value.bind_meaning a _ ha.built (Extreme.body_built op range)).mp meaning

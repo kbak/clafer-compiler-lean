@@ -19,46 +19,51 @@ structure Built (a : Translation) : Prop where
 /-- The constant analysis proves truth for every trace, environment and time.
 It does not inspect source satisfaction or a solver witness. -/
 theorem knownTrue_sound (ha : a.Built) (h : knownTrue a = true) :
-    ∀ (e : Environment) (t : Nat), a.Holds s w τ e t := by
+    ∀ (e : Environment) (lets : LetEnv) (t : Nat), a.Holds s w τ e t lets := by
   induction ha with
-  | truth => intro _ _; trivial
+  | truth => intro _ _ _; trivial
   | falsity | equal | subset | mult | compare => cases h
   | unary op hp ih =>
     simp only [knownTrue, Formula.fold_unary _ _ _ _ hp] at h
-    intro e t
+    intro e lets t
     simp only [Formula.Holds, Formula.fold_unary _ _ _ _ hp]
     cases op with
     | neg | before => cases h
-    | after => exact ih h e (t + 1)
-    | always => exact fun j _ => ih h e j
-    | eventually => exact ⟨t, le_refl _, ih h e t⟩
-    | once => exact ⟨t, le_refl _, ih h e t⟩
-    | historically => exact fun j _ => ih h e j
+    | after => exact ih h e lets (t + 1)
+    | always => exact fun j _ => ih h e lets j
+    | eventually => exact ⟨t, le_refl _, ih h e lets t⟩
+    | once => exact ⟨t, le_refl _, ih h e lets t⟩
+    | historically => exact fun j _ => ih h e lets j
   | @binary op p q hp hq ihp ihq =>
     simp only [knownTrue, Formula.fold_binary _ _ _ _ _ hp hq] at h
-    intro e t
+    intro e lets t
     simp only [Formula.Holds, Formula.fold_binary _ _ _ _ _ hp hq]
     cases op with
     | conj =>
       have hh : knownTrue p = true ∧ knownTrue q = true := by simpa only [knownTrue, trueAlgebra, Bool.and_eq_true] using h
-      exact ⟨ihp hh.1 e t, ihq hh.2 e t⟩
+      exact ⟨ihp hh.1 e lets t, ihq hh.2 e lets t⟩
     | disj =>
       have hh : knownTrue p = true ∨ knownTrue q = true := by simpa only [knownTrue, trueAlgebra, Bool.or_eq_true] using h
       rcases hh with h | h
-      · exact Or.inl (ihp h e t)
-      · exact Or.inr (ihq h e t)
-    | implies => exact fun _ => ihq h e t
-    | «until» => exact ⟨t, le_refl _, ihq h e t, fun _ h₁ h₂ => False.elim (by omega)⟩
-    | since => exact ⟨t, le_refl _, ihq h e t, fun _ h₁ h₂ => False.elim (by omega)⟩
-    | releases | triggered => exact fun j _ _ => ihq h e j
+      · exact Or.inl (ihp h e lets t)
+      · exact Or.inr (ihq h e lets t)
+    | implies => exact fun _ => ihq h e lets t
+    | «until» => exact ⟨t, le_refl _, ihq h e lets t, fun _ h₁ h₂ => False.elim (by omega)⟩
+    | since => exact ⟨t, le_refl _, ihq h e lets t, fun _ h₁ h₂ => False.elim (by omega)⟩
+    | releases | triggered => exact fun j _ _ => ihq h e lets j
   | all r hp ih =>
     simp only [knownTrue, Formula.fold_all _ _ _ hp] at h
-    intro e t
-    rw [holds_all hp]
-    exact fun x _ => ih h (x :: e) t
+    intro e lets t
+    simp only [Formula.Holds, Formula.fold_all _ _ _ hp]
+    exact fun x _ => ih h (x :: e) lets t
   | exists_ r hp =>
     simp only [knownTrue, Formula.fold_exists _ _ _ hp] at h
     cases h
+  | let_ r hp ih =>
+    simp only [knownTrue, Formula.fold_let _ _ _ _ hp] at h
+    intro e lets t
+    simp only [Formula.Holds, Formula.fold_let _ _ _ _ hp]
+    exact ih h e ((fun u => r.eval s w τ e u lets) :: lets) t
 
 theorem totalAlways_built (hp : p.Built) (ha : a.Built) : (totalAlways p a).Built := by
   unfold totalAlways
@@ -66,15 +71,15 @@ theorem totalAlways_built (hp : p.Built) (ha : a.Built) : (totalAlways p a).Buil
   · exact .truth
   · exact Encoding.always_built hp ha
 
-theorem totalAlways_domain (hp : p.Built) (ha : a.Built) :
-    (totalAlways p a).Holds s w τ e t ↔
-      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i) t j →
-        a.Holds s w τ e j := by
+theorem totalAlways_domain (hp : p.Built) (ha : a.Built) (lets : LetEnv := []) :
+    (totalAlways p a).Holds s w τ e t lets ↔
+      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i lets) t j →
+        a.Holds s w τ e j lets := by
   unfold totalAlways
   split
   · rename_i h
-    exact ⟨fun _ j _ _ => knownTrue_sound ha h e j, fun _ => True.intro⟩
-  · exact Encoding.always_meaning s w τ e p a hp ha t
+    exact ⟨fun _ j _ _ => knownTrue_sound ha h e lets j, fun _ => True.intro⟩
+  · exact Encoding.always_meaning s w τ e p a hp ha t lets
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem atom_built (hd : d.Built) (hp : p.Built) : Built (atom d p) :=
@@ -110,95 +115,95 @@ theorem satisfaction_built (ha : Built a) (positive : Bool) :
     (satisfaction a positive).Built :=
   .binary .conj ha.defined (by cases positive; exact ha.truth.negative; exact ha.truth.positive)
 
-theorem conjunction_domain (ha : Built a) (hb : Built b) :
-    (conjunction a b).defined.Holds s w τ e t ↔
-      a.defined.Holds s w τ e t ∧ b.defined.Holds s w τ e t :=
+theorem conjunction_domain (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (conjunction a b).defined.Holds s w τ e t lets ↔
+      a.defined.Holds s w τ e t lets ∧ b.defined.Holds s w τ e t lets :=
   holds_and ha.defined hb.defined
 
-theorem disjunction_domain (ha : Built a) (hb : Built b) :
-    (disjunction a b).defined.Holds s w τ e t ↔
-      a.defined.Holds s w τ e t ∧ b.defined.Holds s w τ e t :=
+theorem disjunction_domain (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (disjunction a b).defined.Holds s w τ e t lets ↔
+      a.defined.Holds s w τ e t lets ∧ b.defined.Holds s w τ e t lets :=
   holds_and ha.defined hb.defined
 
-theorem conditional_domain (hc : Built c) (ha : Built a) (hb : Built b) :
-    (conditional c a b).defined.Holds s w τ e t ↔ c.defined.Holds s w τ e t ∧
-      a.defined.Holds s w τ e t ∧ b.defined.Holds s w τ e t := by
+theorem conditional_domain (hc : Built c) (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (conditional c a b).defined.Holds s w τ e t lets ↔ c.defined.Holds s w τ e t lets ∧
+      a.defined.Holds s w τ e t lets ∧ b.defined.Holds s w τ e t lets := by
   exact (holds_and hc.defined (.binary .conj ha.defined hb.defined)).trans
     (and_congr_right fun _ => holds_and ha.defined hb.defined)
 
-theorem next_domain (hp : p.Built) (ha : Built a) :
-    (next p a).defined.Holds s w τ e t ↔
-      (p.Holds s w τ e (t + 1) → a.defined.Holds s w τ e (t + 1)) :=
-  Encoding.next_meaning s w τ e p a.defined hp ha.defined t
+theorem next_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (next p a).defined.Holds s w τ e t lets ↔
+      (p.Holds s w τ e (t + 1) lets → a.defined.Holds s w τ e (t + 1) lets) :=
+  Encoding.next_meaning s w τ e p a.defined hp ha.defined t lets
 
 /-- Both F and G inspect the original operand's domain through the whole
 remaining parent interval, regardless of when a truth witness is found. -/
-theorem eventually_domain (hp : p.Built) (ha : Built a) :
-    (eventually p a).defined.Holds s w τ e t ↔
-      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i) t j →
-        a.defined.Holds s w τ e j :=
-  totalAlways_domain hp ha.defined
+theorem eventually_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (eventually p a).defined.Holds s w τ e t lets ↔
+      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i lets) t j →
+        a.defined.Holds s w τ e j lets :=
+  totalAlways_domain hp ha.defined lets
 
-theorem always_domain (hp : p.Built) (ha : Built a) :
-    (always p a).defined.Holds s w τ e t ↔
-      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i) t j →
-        a.defined.Holds s w τ e j :=
-  eventually_domain hp ha
+theorem always_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (always p a).defined.Holds s w τ e t lets ↔
+      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i lets) t j →
+        a.defined.Holds s w τ e j lets :=
+  eventually_domain hp ha lets
 
-theorem strongUntil_domain (hp : p.Built) (ha : Built a) (hb : Built b) :
-    (strongUntil p a b).defined.Holds s w τ e t ↔
-      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i) t j →
-        a.defined.Holds s w τ e j ∧ b.defined.Holds s w τ e j := by
-  change (totalAlways p (.binary .conj a.defined b.defined)).Holds _ _ _ _ _ ↔ _
-  rw [totalAlways_domain hp (.binary .conj ha.defined hb.defined)]
+theorem strongUntil_domain (hp : p.Built) (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (strongUntil p a b).defined.Holds s w τ e t lets ↔
+      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i lets) t j →
+        a.defined.Holds s w τ e j lets ∧ b.defined.Holds s w τ e j lets := by
+  change (totalAlways p (.binary .conj a.defined b.defined)).Holds _ _ _ _ _ _ ↔ _
+  rw [totalAlways_domain hp (.binary .conj ha.defined hb.defined) lets]
   simp only [holds_and ha.defined hb.defined]
 
-theorem weakUntil_domain (hp : p.Built) (ha : Built a) (hb : Built b) :
-    (weakUntil p a b).defined.Holds s w τ e t ↔
-      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i) t j →
-        a.defined.Holds s w τ e j ∧ b.defined.Holds s w τ e j :=
-  strongUntil_domain hp ha hb
+theorem weakUntil_domain (hp : p.Built) (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (weakUntil p a b).defined.Holds s w τ e t lets ↔
+      ∀ j, t ≤ j → Clafer.Behavioral.Lifetime.Through (fun i => p.Holds s w τ e i lets) t j →
+        a.defined.Holds s w τ e j lets ∧ b.defined.Holds s w τ e j lets :=
+  strongUntil_domain hp ha hb lets
 
 -- [proof->req~compiler-past-operators~1]
 theorem previous_built (hp : p.Built) (ha : Built a) : Built (previous p a) :=
   ⟨⟨Encoding.previous_built hp ha.truth.raw, Encoding.previous_built hp ha.truth.positive,
       Encoding.weakPrevious_built hp ha.truth.negative⟩, Encoding.weakPrevious_built hp ha.defined⟩
 
-theorem previous_domain (hp : p.Built) (ha : Built a) :
-    (previous p a).defined.Holds s w τ e t ↔
-      Clafer.Behavioral.Lifetime.weakPrevious (fun j => p.Holds s w τ e j)
-        (fun j => a.defined.Holds s w τ e j) t :=
-  Encoding.weakPrevious_meaning s w τ e p a.defined hp ha.defined t
+theorem previous_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (previous p a).defined.Holds s w τ e t lets ↔
+      Clafer.Behavioral.Lifetime.weakPrevious (fun j => p.Holds s w τ e j lets)
+        (fun j => a.defined.Holds s w τ e j lets) t :=
+  Encoding.weakPrevious_meaning s w τ e p a.defined hp ha.defined t lets
 
 theorem weakPrevious_built (hp : p.Built) (ha : Built a) : Built (weakPrevious p a) :=
   ⟨⟨Encoding.weakPrevious_built hp ha.truth.raw, Encoding.weakPrevious_built hp ha.truth.positive,
       Encoding.previous_built hp ha.truth.negative⟩, Encoding.weakPrevious_built hp ha.defined⟩
 
-theorem weakPrevious_domain (hp : p.Built) (ha : Built a) :
-    (weakPrevious p a).defined.Holds s w τ e t ↔
-      Clafer.Behavioral.Lifetime.weakPrevious (fun j => p.Holds s w τ e j)
-        (fun j => a.defined.Holds s w τ e j) t :=
-  Encoding.weakPrevious_meaning s w τ e p a.defined hp ha.defined t
+theorem weakPrevious_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (weakPrevious p a).defined.Holds s w τ e t lets ↔
+      Clafer.Behavioral.Lifetime.weakPrevious (fun j => p.Holds s w τ e j lets)
+        (fun j => a.defined.Holds s w τ e j lets) t :=
+  Encoding.weakPrevious_meaning s w τ e p a.defined hp ha.defined t lets
 
 theorem once_built (hp : p.Built) (ha : Built a) : Built (once p a) :=
   ⟨⟨Encoding.once_built hp ha.truth.raw, Encoding.once_built hp ha.truth.positive,
       Encoding.historically_built hp ha.truth.negative⟩, Encoding.historically_built hp ha.defined⟩
 
-theorem once_domain (hp : p.Built) (ha : Built a) :
-    (once p a).defined.Holds s w τ e t ↔
-      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j)
-        (fun j => a.defined.Holds s w τ e j) t :=
-  Encoding.historically_meaning s w τ e p a.defined hp ha.defined t
+theorem once_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (once p a).defined.Holds s w τ e t lets ↔
+      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j lets)
+        (fun j => a.defined.Holds s w τ e j lets) t :=
+  Encoding.historically_meaning s w τ e p a.defined hp ha.defined t lets
 
 theorem historically_built (hp : p.Built) (ha : Built a) : Built (historically p a) :=
   ⟨⟨Encoding.historically_built hp ha.truth.raw, Encoding.historically_built hp ha.truth.positive,
       Encoding.once_built hp ha.truth.negative⟩, Encoding.historically_built hp ha.defined⟩
 
-theorem historically_domain (hp : p.Built) (ha : Built a) :
-    (historically p a).defined.Holds s w τ e t ↔
-      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j)
-        (fun j => a.defined.Holds s w τ e j) t :=
-  Encoding.historically_meaning s w τ e p a.defined hp ha.defined t
+theorem historically_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (historically p a).defined.Holds s w τ e t lets ↔
+      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j lets)
+        (fun j => a.defined.Holds s w τ e j lets) t :=
+  Encoding.historically_meaning s w τ e p a.defined hp ha.defined t lets
 
 theorem since_built (hp : p.Built) (ha : Built a) (hb : Built b) : Built (since p a b) :=
   ⟨⟨Encoding.since_built hp ha.truth.raw hb.truth.raw,
@@ -206,12 +211,12 @@ theorem since_built (hp : p.Built) (ha : Built a) (hb : Built b) : Built (since 
       Encoding.triggered_built hp ha.truth.negative hb.truth.negative⟩,
     Encoding.historically_built hp (.binary .conj ha.defined hb.defined)⟩
 
-theorem since_domain (hp : p.Built) (ha : Built a) (hb : Built b) :
-    (since p a b).defined.Holds s w τ e t ↔
-      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j)
-        (fun j => a.defined.Holds s w τ e j ∧ b.defined.Holds s w τ e j) t := by
-  change (Backend.Alloy.Behavioral.historically p (.binary .conj a.defined b.defined)).Holds _ _ _ _ _ ↔ _
-  rw [Encoding.historically_meaning s w τ e p _ hp (.binary .conj ha.defined hb.defined) t]
+theorem since_domain (hp : p.Built) (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (since p a b).defined.Holds s w τ e t lets ↔
+      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j lets)
+        (fun j => a.defined.Holds s w τ e j lets ∧ b.defined.Holds s w τ e j lets) t := by
+  change (Backend.Alloy.Behavioral.historically p (.binary .conj a.defined b.defined)).Holds _ _ _ _ _ _ ↔ _
+  rw [Encoding.historically_meaning s w τ e p _ hp (.binary .conj ha.defined hb.defined) t lets]
   simp only [holds_and ha.defined hb.defined]
 
 theorem triggered_built (hp : p.Built) (ha : Built a) (hb : Built b) : Built (triggered p a b) :=
@@ -220,24 +225,38 @@ theorem triggered_built (hp : p.Built) (ha : Built a) (hb : Built b) : Built (tr
       Encoding.since_built hp ha.truth.negative hb.truth.negative⟩,
     Encoding.historically_built hp (.binary .conj ha.defined hb.defined)⟩
 
-theorem triggered_domain (hp : p.Built) (ha : Built a) (hb : Built b) :
-    (triggered p a b).defined.Holds s w τ e t ↔
-      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j)
-        (fun j => a.defined.Holds s w τ e j ∧ b.defined.Holds s w τ e j) t := by
-  change (Backend.Alloy.Behavioral.historically p (.binary .conj a.defined b.defined)).Holds _ _ _ _ _ ↔ _
-  rw [Encoding.historically_meaning s w τ e p _ hp (.binary .conj ha.defined hb.defined) t]
+theorem triggered_domain (hp : p.Built) (ha : Built a) (hb : Built b) (lets : LetEnv := []) :
+    (triggered p a b).defined.Holds s w τ e t lets ↔
+      Clafer.Behavioral.Lifetime.historically (fun j => p.Holds s w τ e j lets)
+        (fun j => a.defined.Holds s w τ e j lets ∧ b.defined.Holds s w τ e j lets) t := by
+  change (Backend.Alloy.Behavioral.historically p (.binary .conj a.defined b.defined)).Holds _ _ _ _ _ _ ↔ _
+  rw [Encoding.historically_meaning s w τ e p _ hp (.binary .conj ha.defined hb.defined) t lets]
   simp only [holds_and ha.defined hb.defined]
 
-theorem initially_domain (hp : p.Built) (ha : Built a) :
-    (initially p a).defined.Holds s w τ e t ↔
-      ((p.Holds s w τ e t ∧ (t = 0 ∨ ∃ j, t = j + 1 ∧ ¬ p.Holds s w τ e j)) →
-        a.defined.Holds s w τ e t) :=
-  Encoding.initially_meaning s w τ e p a.defined hp ha.defined t
+theorem initially_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    (initially p a).defined.Holds s w τ e t lets ↔
+      ((p.Holds s w τ e t lets ∧ (t = 0 ∨ ∃ j, t = j + 1 ∧ ¬ p.Holds s w τ e j lets)) →
+        a.defined.Holds s w τ e t lets) :=
+  Encoding.initially_meaning s w τ e p a.defined hp ha.defined t lets
 
-theorem finally_domain (hp : p.Built) (ha : Built a) :
-    («finally» p a).defined.Holds s w τ e t ↔
-      ((p.Holds s w τ e t ∧ ¬ p.Holds s w τ e (t + 1)) → a.defined.Holds s w τ e t) :=
-  Encoding.atEnd_meaning s w τ e p a.defined hp ha.defined t
+theorem finally_domain (hp : p.Built) (ha : Built a) (lets : LetEnv := []) :
+    («finally» p a).defined.Holds s w τ e t lets ↔
+      ((p.Holds s w τ e t lets ∧ ¬ p.Holds s w τ e (t + 1) lets) → a.defined.Holds s w τ e t lets) :=
+  Encoding.atEnd_meaning s w τ e p a.defined hp ha.defined t lets
+
+theorem letBind_built (value : Rel) (ha : Built a) : Built (letBind value a) := by
+  refine ⟨⟨.let_ value ha.truth.raw, .let_ value ha.truth.positive, .let_ value ha.truth.negative⟩, ?_⟩
+  change (if knownTrue a.defined then Formula.truth else Formula.let_ value a.defined).Built
+  split
+  · exact .truth
+  · exact .let_ value ha.defined
+
+theorem singletonCapture_built (domain : Rel) (ha : Built a) : Built (singletonCapture domain a) := by
+  refine ⟨⟨.exists_ domain ha.truth.raw, .exists_ domain ha.truth.positive, .exists_ domain ha.truth.negative⟩, ?_⟩
+  change (if knownTrue a.defined then Formula.truth else Formula.exists_ domain a.defined).Built
+  split
+  · exact .truth
+  · exact .exists_ domain ha.defined
 
 /-- Selection is made at the capture time. The generated continuation uses the
 selected syntax; frozen-alias representation discharges persistence separately. -/
@@ -278,11 +297,11 @@ theorem capture_domain (aliases : List Rel) (domain : Rel) (domainDefined : Form
 
 theorem quantify_domain (q : IR.Behavioral.Quantifier) (domain : Rel)
     (domainDefined : Formula) (hd : domainDefined.Built) (one two : Translation)
-    (ho : Built one) :
-    (quantify q domain domainDefined one two).defined.Holds s w τ e t ↔
-      domainDefined.Holds s w τ e t ∧
-        ∀ x, [x] ∈ domain.eval s w τ e t → one.defined.Holds s w τ (x :: e) t := by
-  change (Formula.binary .conj domainDefined (.all domain one.defined)).Holds _ _ _ _ _ ↔ _
+    (ho : Built one) (lets : LetEnv := []) :
+    (quantify q domain domainDefined one two).defined.Holds s w τ e t lets ↔
+      domainDefined.Holds s w τ e t lets ∧
+        ∀ x, [x] ∈ domain.eval s w τ e t lets → one.defined.Holds s w τ (x :: e) t lets := by
+  change (Formula.binary .conj domainDefined (.all domain one.defined)).Holds _ _ _ _ _ _ ↔ _
   rw [holds_and hd (.all domain ho.defined), holds_all ho.defined]
 
 /-- Assembly uses operand domain and truth lemmas; no agreement assumption is

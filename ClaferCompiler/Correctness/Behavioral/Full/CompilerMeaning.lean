@@ -193,7 +193,7 @@ theorem constraint_source (rep : TraceRep v source target) (b : Bounds) (fuel : 
     cases eq : integerDeclaration v a.owner
     · rfl
     · simp [constraint, eq, bind, Except.bind, throw] at success
-  exact (rep.constraint_meaning b fuel capacity pass facts a result success).trans
+  exact (rep.constraint_meaning b fuel capacity pass facts (fun _ _ _ _ h => h) a result success).trans
     (completedConstraint_meaning v p primitive source valid a ordinary).symm
 
 end TraceRep

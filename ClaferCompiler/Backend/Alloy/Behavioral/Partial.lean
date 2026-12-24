@@ -29,6 +29,7 @@ def trueAlgebra : Temporal.FormulaAlgebra Bool where
     | _ => q
   all := fun _ p => p
   exists_ := fun _ _ => false
+  let_ := fun _ p => p
 
 def knownTrue (a : TFormula) : Bool := a.fold trueAlgebra false
 
@@ -139,6 +140,20 @@ def capture (aliases : List TRel) (domain : TRel) (domainDefined : TFormula)
   ⟨Behavioral.freeze aliases domain (fun value => (body value).truth),
     .binary .conj domainDefined
       (Behavioral.freeze aliases domain (fun value => .atomic (body value).defined)).raw⟩
+
+/-- Bind a relational expression with Alloy 6 `let` across raw, signed truth
+and definedness. Sound when `value` is rigid or unused across temporal operators. -/
+def letBind (value : TRel) (body : Translation) : Translation :=
+  ⟨⟨.let_ value body.truth.raw, .let_ value body.truth.positive,
+      .let_ value body.truth.negative⟩,
+    if knownTrue body.defined then .truth else .let_ value body.defined⟩
+
+/-- Capture a statically guaranteed non-empty singleton relation with a single
+existential quantifier. For a singleton domain `∃ x ∈ {w}, P x ↔ P w`. -/
+def singletonCapture (domain : TRel) (body : Translation) : Translation :=
+  ⟨⟨.exists_ domain body.truth.raw, .exists_ domain body.truth.positive,
+      .exists_ domain body.truth.negative⟩,
+    if knownTrue body.defined then .truth else .exists_ domain body.defined⟩
 
 /-- `one` is compiled under one fresh singleton binder; `two` under the
 uniqueness witness and that binder. The raw body supplies counting truth, while

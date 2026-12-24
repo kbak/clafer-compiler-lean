@@ -28,7 +28,16 @@ def readBinary : String → Option Binary
   | "until" => some .until | "releases" => some .releases
   | "since" => some .since | "triggered" => some .triggered | _ => none
 
-def leaf (depth : Nat) (s : String) : Option Piece :=
+/-- Binder stack stores `false` for quantifier (`all`/`some`) binders and
+`true` for `let` binders, with the innermost binder at the head. -/
+def lookupBinder (binders : List Bool) (level : Nat) : Option Rel :=
+  match binders.reverse[level]? with
+  | none => none
+  | some isLet =>
+    let idx := (binders.reverse.zipIdx.filter fun (k, lvl) => k == isLet && level < lvl).length
+    some (if isLet then .letVar idx else .var idx)
+
+def leaf (binders : List Bool) (s : String) : Option Piece :=
   match s with
   | "none" => some (.rel (.empty .unary))
   | "univ" => some (.rel .univ) | "iden" => some (.rel .iden) | "Int" => some (.rel .ints)
@@ -36,11 +45,11 @@ def leaf (depth : Nat) (s : String) : Option Piece :=
     | some (.signature n) => some (.rel (.sig n))
     | some (.field n) => some (.rel (.field n))
     | some (.auxiliary n) => some (.rel (.values n))
-    | some (.binder n) => if n < depth then some (.rel (.var (depth - n - 1))) else none
+    | some (.binder n) => (lookupBinder binders n).map Piece.rel
     | _ => s.toInt?.map fun n => .integer (.literal n)
 
-def reduce (depth : Nat) : List Piece → Option Piece
-  | [.word s] => leaf depth s
+def reduce (binders : List Bool) : List Piece → Option Piece
+  | [.word s] => leaf binders s
   | [.rel r] => some (.grouped r)
   | [.word "Int", .word "[", .integer ⟨[.literal n]⟩, .word "]"] =>
       some (.rel (.integer n))
@@ -89,32 +98,41 @@ def reduce (depth : Nat) : List Piece → Option Piece
   | [.formula p, .word op, .formula q] => (readBinary op).map fun b => .formula (.binary b p q)
   | _ => none
 
-def piece : Nat → Nat → Parser Piece := Nat.rec
+def piece : Nat → List Bool → Parser Piece := Nat.rec
   (fun _ => fail "nesting exceeds input length")
-  (fun _ recur depth => do
+  (fun _ recur binders => do
     token "("
     let p ← (do
       let q ← attempt do
         let q ← word
         if q != "all" && q != "some" then fail "expected quantifier"
         let some (.binder n) := readSymbol (← word) | fail "expected binder"
-        if n != depth then fail "wrong binder level"
+        if n != binders.length then fail "wrong binder level"
         token ":"
         pure q
-      let .rel domain ← recur depth | fail "expected domain"
+      let .rel domain ← recur binders | fail "expected domain"
       token "|"
-      let .formula body ← recur (depth + 1) | fail "expected body"
+      let .formula body ← recur (false :: binders) | fail "expected body"
       pure (.formula (if q == "all" then .all domain body else .exists_ domain body))) <|> (do
-      let items ← many (recur depth <|> attempt (do
+      attempt do
+        token "let"
+        let some (.binder n) := readSymbol (← word) | fail "expected binder"
+        if n != binders.length then fail "wrong binder level"
+        token "="
+      let .rel value ← recur binders | fail "expected let value"
+      token "|"
+      let .formula body ← recur (true :: binders) | fail "expected body"
+      pure (.formula (.let_ value body))) <|> (do
+      let items ← many (recur binders <|> attempt (do
         let s ← word
         if s == "(" || s == ")" then fail "expected operand or operator"
         pure (.word s)))
-      required (reduce depth items.toList))
+      required (reduce binders items.toList))
     token ")"
     return p)
 
 def formula (fuel : Nat) : Parser Formula := do
-  let .formula p ← piece fuel 0 | fail "expected formula"
+  let .formula p ← piece fuel [] | fail "expected formula"
   pure p
 
 def field (owner : Nat) : Parser (Nat × (Alloy.Field × Bool)) := do

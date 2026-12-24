@@ -22,7 +22,7 @@ theorem unary_rowSet (h : Unary f S rows) : rowSet rows = f '' S := by
 end Mixed
 
 namespace IntegerObservation
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 def extractionBody (range : IR.Expr.Interval) (r : Rel) :
     Backend.Alloy.Behavioral.Full.Value Integer :=
@@ -36,9 +36,9 @@ theorem extractionBody_built (range : IR.Expr.Interval) (r : Rel) :
   exact .binary .conj (.mult _ _) (.subset _ _)
 
 theorem extractionBody_meaning (range : IR.Expr.Interval) (r : Rel) :
-    Value.Meaning s w τ e t (extractionBody range r) n ↔
+    Value.Meaning s w τ e t (extractionBody range r) n lets ↔
       n = .scalar range.lower range.upper r ∧
-      (Formula.binary .conj (.mult .one r) (.subset r .ints)).Holds s w τ e t := by
+      (Formula.binary .conj (.mult .one r) (.subset r .ints)).Holds s w τ e t lets := by
   simp only [extractionBody, Value.Meaning, List.mem_singleton, Prod.mk.injEq]
   aesop
 
@@ -48,13 +48,13 @@ premise concerns source values and follows from the checked range derivation;
 the target scalar fallback is never used for a defined source value. -/
 theorem extract (labels : Fin o ↪ Nat)
     {source : Option (Set (Completion o))} {a : Backend.Alloy.Behavioral.Full.Value Rel}
-    (ha : CollectionObservation s w τ e t (completionAtom labels) source a)
+    (ha : CollectionObservation s w τ e t (completionAtom labels) source a lets)
     (range : IR.Expr.Interval) (positive : 0 < w) (small : w ≤ 16)
     (bounds : ∀ S, source = some S → ∀ z, completeIntegers.extract S = some z →
       range.Contains z ∧ Backend.Alloy.fitsInt w z = true) :
     IntegerObservation s w τ e t (source.bind completeIntegers.extract)
-      (Backend.Alloy.Behavioral.Full.integerExtract range a) := by
-  change IntegerObservation s w τ e t _ (a.bind (extractionBody range))
+      (Backend.Alloy.Behavioral.Full.integerExtract range a) lets := by
+  change IntegerObservation s w τ e t _ (a.bind (extractionBody range)) lets
   refine ⟨Value.bind_built a _ ha.built (extractionBody_built range), ?_, ?_⟩
   · intro n hn
     obtain ⟨r, hr, hn⟩ := (Value.bind_meaning a _ ha.built (extractionBody_built range)).mp hn

@@ -9,13 +9,17 @@ open Expr BehavioralArithmetic
 structure CollectionEstimate where
   budget : Nat
   values : Interval
+  minBudget : Nat := 0
   deriving DecidableEq, Repr
 
 def hull (a b : Interval) : Interval := ⟨min a.lower b.lower, max a.upper b.upper⟩
-def union (a b : CollectionEstimate) : CollectionEstimate := ⟨a.budget + b.budget, hull a.values b.values⟩
-def intersection (a b : CollectionEstimate) : CollectionEstimate := ⟨min a.budget b.budget, a.values⟩
-def selected (a b : CollectionEstimate) : CollectionEstimate := ⟨max a.budget b.budget, hull a.values b.values⟩
-def singleton (a : CollectionEstimate) : CollectionEstimate := ⟨1, a.values⟩
+def union (a b : CollectionEstimate) : CollectionEstimate :=
+  ⟨a.budget + b.budget, hull a.values b.values, max a.minBudget b.minBudget⟩
+def intersection (a b : CollectionEstimate) : CollectionEstimate := ⟨min a.budget b.budget, a.values, 0⟩
+def relaxed (a : CollectionEstimate) : CollectionEstimate := ⟨a.budget, a.values, 0⟩
+def selected (a b : CollectionEstimate) : CollectionEstimate :=
+  ⟨max a.budget b.budget, hull a.values b.values, min a.minBudget b.minBudget⟩
+def singleton (a : CollectionEstimate) : CollectionEstimate := ⟨1, a.values, 1⟩
 
 /-- Uniform observation bounds supplied by structural scope admission. Step
 budgets bound the entire image at any time; integer intervals bound the integer
@@ -40,20 +44,20 @@ def extend (Γ : Context n) (arity : Nat) (a : CollectionEstimate) : Context (n 
 /-- Independent set-path estimates retain capture bounds and current image
 budgets. Both operands are represented even when one determines the estimate. -/
 inductive SetBound (b : Inputs k) (Γ : Context n) : SetExpr k n → CollectionEstimate → Prop where
-  | empty : SetBound b Γ .empty ⟨0, ⟨0, 0⟩⟩
-  | this (fits : b.context.values.fits b.width = true) : SetBound b Γ .this b.context
+  | empty : SetBound b Γ .empty ⟨0, ⟨0, 0⟩, 0⟩
+  | this (fits : b.context.values.fits b.width = true) : SetBound b Γ .this (relaxed b.context)
   | root (fits : b.root.values.fits b.width = true) : SetBound b Γ .root b.root
   | var (fits : Γ[i].values.fits b.width = true) : SetBound b Γ (.var i) Γ[i]
   | extent (allowed : b.extentAllowed[d] = true) (fits : b.extents[d].values.fits b.width = true) : SetBound b Γ (.extent d) b.extents[d]
   | union (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.union a c) (union x y)
   | inter (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.inter a c) (intersection x y)
-  | diff (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.diff a c) x
+  | diff (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.diff a c) (relaxed x)
   | step (body : SetBound b Γ a x) (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) : SetBound b Γ (.step s a) (b.steps s)
   | thisStep (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) : SetBound b Γ (.thisStep s) (b.steps s)
 
 def family (ds : List CollectionEstimate) : CollectionEstimate :=
   match ds with
-  | [] => ⟨0, ⟨0, 0⟩⟩
+  | [] => ⟨0, ⟨0, 0⟩, 0⟩
   | d :: ds => ds.foldl union d
 
 def foldRange (op : Fold) (budget : Nat) (values : Interval) : Interval :=
@@ -65,14 +69,15 @@ mutual
   -- [impl->req~compiler-behavioral-elaboration~1]
   inductive CollectionBound (b : Inputs k) : {n : Nat} → Context n → Collection k n → CollectionEstimate → Prop where
     | set (path : SetBound b Γ a r) (fits : r.values.fits b.width = true) : CollectionBound b Γ (.set a) r
-    | literal (fits : (⟨i, i⟩ : Interval).fits b.width = true) : CollectionBound b Γ (.literal i) ⟨1, ⟨i, i⟩⟩
-    | integer (body : IntegerBound b Γ a r) : CollectionBound b Γ (.integer a) ⟨1, r⟩
-    | extreme (body : CollectionBound b Γ a r) : CollectionBound b Γ (.extreme op a) ⟨min 1 r.budget, r.values⟩
+    | literal (fits : (⟨i, i⟩ : Interval).fits b.width = true) : CollectionBound b Γ (.literal i) ⟨1, ⟨i, i⟩, 1⟩
+    | integer (body : IntegerBound b Γ a r) : CollectionBound b Γ (.integer a) ⟨1, r, 1⟩
+    | extreme (body : CollectionBound b Γ a r) :
+        CollectionBound b Γ (.extreme op a) ⟨min 1 r.budget, r.values, min 1 r.minBudget⟩
     | union (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.union a c) (union x y)
     | inter (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.inter a c) (intersection x y)
-    | diff (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.diff a c) x
+    | diff (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.diff a c) (relaxed x)
     | step (body : CollectionBound b Γ a r) (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) : CollectionBound b Γ (.step s a) (b.steps s)
-    | ofType (body : CollectionBound b Γ a r) : CollectionBound b Γ (.ofType d a) r
+    | ofType (body : CollectionBound b Γ a r) : CollectionBound b Γ (.ofType d a) (relaxed r)
     | ite (condition : FormulaBound b Γ c) (yes : CollectionBound b Γ a x) (no : CollectionBound b Γ d y) :
         CollectionBound b Γ (.ite c a d) (selected x y)
   inductive IntegerBound (b : Inputs k) : {n : Nat} → Context n → Integer k n → Interval → Prop where

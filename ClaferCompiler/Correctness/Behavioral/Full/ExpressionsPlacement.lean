@@ -62,6 +62,9 @@ theorem placement_attached (rep : TraceRep v source target) (b : Bounds) (fuel :
     (pass : Expressions.PassObservation v (estimates v b) (schema v) target.unfold σ rep.labels
       (Backend.Alloy.Behavioral.Full.Expressions.lowerAt v (estimates v b) fuel fuel))
     (facts : ∀ t f, f ∈ stateFacts v → f.Holds (schema v) b.bitwidth target.unfold [] t)
+    (headAgree : ∀ (d : Fin k) (t : Nat) (x : Fin o), integerDeclaration v d = false →
+      x ∈ ((SemanticsBridge.Behavioral.trace source.objects).raw (Sets.model v) t).head d →
+      Sum.inl x ∈ (σ.raw (Sets.model v) t).head d)
     (where_ : Surface.Modifiers.Placement k) (ordinary : OrdinaryPlacement v where_)
     (a : Expression.Formula k 0) (result : Formula)
     (success : attached v b fuel (placement v where_) a = .ok result) :
@@ -72,7 +75,7 @@ theorem placement_attached (rep : TraceRep v source target) (b : Bounds) (fuel :
   rep.attached_meaning b fuel capacity pass (placement v where_) (placementObjects v source where_)
     (fun e t => rep.placement_meaning shape where_ ordinary b.bitwidth e t)
     (rep.owner_root b.bitwidth (placement v where_) (placementObjects v source where_)
-      (fun e t => rep.placement_meaning shape where_ ordinary b.bitwidth e t) facts) a result success
+      (fun e t => rep.placement_meaning shape where_ ordinary b.bitwidth e t) facts) headAgree a result success
 
 end TraceRep
 end ClaferCompiler.Correctness.Behavioral.Full

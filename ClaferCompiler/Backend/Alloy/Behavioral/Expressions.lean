@@ -13,6 +13,11 @@ def shift (amount : Nat) (r : TRel) : TRel :=
     | .var i => .var (i + amount)
     | other => other⟩
 
+def shiftLet (amount : Nat) (r : TRel) : TRel :=
+  ⟨r.code.map fun op => match op with
+    | .letVar i => .letVar (i + amount)
+    | other => other⟩
+
 /-- Captures are relations built from frozen singleton variables. `aliases`
 covers the static object pool; duplicates are allowed for bounded padding. -/
 structure Context (n : Nat) where
@@ -22,6 +27,9 @@ structure Context (n : Nat) where
 
 def Context.shift (c : Context n) (amount : Nat) : Context n :=
   ⟨Behavioral.shift amount c.this, fun i => Behavioral.shift amount (c.lookup i), c.aliases.map (Behavioral.shift amount)⟩
+
+def Context.shiftLet (c : Context n) (amount : Nat) : Context n :=
+  ⟨Behavioral.shiftLet amount c.this, fun i => Behavioral.shiftLet amount (c.lookup i), c.aliases.map (Behavioral.shiftLet amount)⟩
 
 def Context.push (c : Context n) (value : TRel) : Context (n + 1) :=
   ⟨c.this, Fin.cases value c.lookup, c.aliases⟩

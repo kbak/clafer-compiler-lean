@@ -189,6 +189,29 @@ extrema and repeated fold occurrences. Arithmetic admission covers intermediate
 values and fold prefixes. Ordered grouped tuples count the original raw body;
 ordinary source negation uses the separate signed translation.
 
+`letSet` lowering in `Full.Expressions` uses `IR.Behavioral.Ranges` lower-bound
+tracking (`minBudget`) and `Full.LetAnalysis` to avoid unnecessary `Value.capture`
+expansion through four verified paths, all preserving strict domain evaluation
+through `partialMapM`:
+1. If the lowered domain relation is time-invariant (`LetAnalysis.isRigid` over
+   static signatures `0..k`, static parent field `0`, frozen variables, integer
+   literals, rigid `letVar`s and rigid relational combinators), it lowers to
+   native Alloy `Formula.let_` (`Partial.letBind`).
+2. Otherwise, if the bound variable does not occur under any time-shifting
+   temporal operator (`(LetAnalysis.varUsedAt k fuel).formula false 0 body = false`), it
+   likewise lowers to native Alloy `Formula.let_`.
+3. Otherwise, if the domain is guaranteed to be a singleton at the capture
+   instant—either from `minBudget = budget = 1` or from structural analysis
+   (`(LetAnalysis.singletonAt v fuel).collection` over `root`, `1..1` children,
+   single-owner `1..1` extents, non-root `parent`, inherited `deref`, tracked
+   `varSingle`/`varElem` across chained `let` and quantifier binders, and
+   `liveOwner` tracked across attachments and reset when entering temporal
+   operators under non-root owners)—it lowers to a single `Formula.exists_`
+   capture (`Partial.singletonCapture`). Both `Partial.letBind` and
+   `Partial.singletonCapture` collapse `knownTrue` body definedness to
+   `Formula.truth` so total bodies emit no redundant `defined` binder wrapper.
+4. Otherwise, it falls back to exact finite `Value.capture` enumeration.
+
 Each partial formula has a reified original domain and raw/positive/negative
 truth. Parent cancellation and inactive birth/end anchors introduce no operand
 domain obligation. Within the active parent interval, temporal operands retain
@@ -225,8 +248,18 @@ runtime dependency graph.
 
 `Expressions.lowerAt_preserves` proves preservation by induction over the actual
 seven-part recursive pass. `lower_preserves` derives its range certificate from
-successful admission. `staticChain_sound` connects the executable fixed point
-to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`;
+successful admission. `Correctness.Behavioral.Full.LetAnalysis` proves the four
+`letSet` lowering paths sound: `VarsOk*` tracks active and rigid variable
+occurrences across scopes, `isRigid_sound` derives relation stability from
+`TraceRep.staticSigs`, `TraceRep.staticParent` and `LetRigidOk`,
+`singletonAt_sound` and `collectionHeadDecl_sound` derive exact singleton
+cardinality and head membership from `StructuralLaws`, `varUsedAt_sound`
+connects fuel-bounded occurrence checking to `VarsOk*`,
+`Ranges.CollectionBound.lower` establishes `minBudget` lower bounds, and
+`FormulaObservation.letBind` / `FormulaObservation.singletonCapture` connect
+the emitted native Alloy `let` and single-quantifier capture (including
+`knownTrue` definedness elision) to the source `Formula.letSet` semantics. `staticChain_sound` connects the executable
+fixed point to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`;
 `compiled_modifiers_sound`, `compiled_modifiers_complete`,
 `encode_declarations_schemaFor` and `staticLivenessFacts_complete` (using
 upstream `staticFinalChain_always_live`) prove that omitting redundant lowered
@@ -315,9 +348,13 @@ identities remain unchanged. Standard `List.filter` and its membership lemmas
 supply this specialization; no new dependency or license cost is added.
 The upstream `LetCapture` and `Aggregate` APIs supply meanings, not executable
 target construction. Haskell's reference substitution cannot replace value
-capture across time. A new target binder or shared formula representation would
-require a wider serialization and proof change than this specialization.
-Remaining finite expansion can still be exponential in the retained aliases.
+capture across time in general, because Alloy `let` is call-by-name. Adding
+native Alloy `Formula.let_` to the independent temporal target lets rigid and
+non-temporal `letSet` bindings share their target relation without case
+splitting, while guaranteed-singleton temporal captures (including `finalref`
+on `1..1` children) use a single `Formula.exists_` quantifier. Remaining
+non-singleton or optional mutable temporal captures retain exact finite
+`Value.capture` expansion over the filtered aliases.
 
 Target arithmetic totality reuses `Integer.range`, checked interval operations
 and the existing arithmetic proof helpers. The first-slice definedness theorem

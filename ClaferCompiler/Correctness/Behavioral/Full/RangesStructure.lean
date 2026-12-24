@@ -30,8 +30,8 @@ local notation "ST" => Clafer.Behavioral.Structural.observed M CT
 /-- A finite occurrence set has no mathematical integer members, so its value
 interval is immaterial, including when the declared value interval omits zero. -/
 theorem objects_bound (capacity : o ≤ budget) (r : IR.Expr.Interval) :
-    CollectionBound (completeIntegers (o := o)) ⟨budget, r⟩ (Set.range Sum.inl) := by
-  refine ⟨Set.finite_range _, ?_, ?_⟩
+    CollectionBound (completeIntegers (o := o)) ⟨budget, r, 0⟩ (Set.range Sum.inl) := by
+  refine ⟨Set.finite_range _, ?_, Nat.zero_le _, ?_⟩
   · simpa only [Set.ncard_range_of_injective Sum.inl_injective,
       Nat.card_fin] using capacity
   · rintro x ⟨y, rfl⟩ hx
@@ -42,7 +42,7 @@ theorem StructureBounds.head (bounds : StructureBounds v l b)
     (primitive : (v.core.structural.get p).origin = .integer)
     (d : Fin k) (ordinary : integerDeclaration v d = false) (t : Nat) :
     CollectionBound completeIntegers
-      ⟨min b.objects (declaredScope v b d).size, ⟨0, 0⟩⟩
+      ⟨min b.objects (declaredScope v b d).size, ⟨0, 0⟩, 0⟩
       (((ST).raw (M).toEffectiveCore t).head d) := by
   let P : Set (Fin o) := {x | d ∈ v.analysis.ancestors[l.objects.identities.directType[x]]}
   have sub : ((ST).raw (M).toEffectiveCore t).head d ⊆ Sum.inl '' P := by
@@ -55,7 +55,7 @@ theorem StructureBounds.head (bounds : StructureBounds v l b)
       rw [ordinary] at hi
       contradiction
   have hf : (Sum.inl '' P : Set (Completion o)).Finite := (Set.toFinite P).image _
-  refine ⟨hf.subset sub, ?_, ?_⟩
+  refine ⟨hf.subset sub, ?_, Nat.zero_le _, ?_⟩
   · have card := Set.ncard_le_ncard sub hf
     rw [Set.ncard_image_of_injective P Sum.inl_injective] at card
     exact card.trans (le_min ((Set.ncard_le_ncard (Set.subset_univ P)).trans (by simpa using bounds.objects))
@@ -90,7 +90,7 @@ theorem StructureBounds.inputs (bounds : StructureBounds v l b)
     InputsBound v (estimates v b) ST completeIntegers := by
   classical
   refine ⟨?_, ?_, ?_⟩
-  · refine ⟨Set.finite_singleton _, by simp [estimates], ?_⟩
+  · refine ⟨Set.finite_singleton _, by simp [estimates], by simp [estimates], ?_⟩
     rintro x hx integer
     obtain rfl := Set.mem_singleton_iff.mp hx
     simp only [Clafer.Behavioral.Structural.observed, completeTrace, completeIdentities,
@@ -148,7 +148,7 @@ theorem StructureBounds.inputs (bounds : StructureBounds v l b)
           rw [target] at hc
           contradiction
         | some c =>
-          refine ⟨eq.symm ▸ range.1, ?_, ?_⟩
+          refine ⟨eq.symm ▸ range.1, ?_, by simp only [estimates, lookup, target]; exact Nat.zero_le _, ?_⟩
           · simpa only [estimates, lookup, target, eq] using range.2.trans heads.card
           · rintro y hy integer
             rw [eq] at hy

@@ -11,11 +11,12 @@ open Backend.Alloy.Behavioral.Full
 open scoped BigOperators
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
-theorem subset_ints (labels : Fin o ↪ Nat) (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t))
+theorem subset_ints (labels : Fin o ↪ Nat) {lets : LetEnv}
+    (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t lets))
     (positive : 0 < w) (small : w ≤ 16)
     (fit : ∀ z, Sum.inr z ∈ S → Backend.Alloy.fitsInt w z = true) :
-    (Formula.subset r .ints).Holds s w τ e t ↔ S ⊆ completeIntegers.domain := by
-  change (∀ row ∈ r.eval s w τ e t, row ∈ (Rel.ints).eval s w τ e t) ↔ _
+    (Formula.subset r .ints).Holds s w τ e t lets ↔ S ⊆ completeIntegers.domain := by
+  change (∀ row ∈ r.eval s w τ e t lets, row ∈ (Rel.ints).eval s w τ e t lets) ↔ _
   constructor
   · intro h x hx
     have mem := h [completionAtom labels x] ((rows _).mpr ⟨x, hx, rfl⟩)
@@ -45,7 +46,7 @@ theorem coerce_source_list {U : Type} {S : Set U} (R : Clafer.Constraints.Intege
     List.sum_toFinset R.decode nodup]
 
 namespace IntegerObservation
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 def coercionTerms (range : IR.Expr.Interval) (heads : List Rel) : List Integer :=
   heads.map fun entry => .scalar range.lower range.upper entry
@@ -69,9 +70,9 @@ theorem coercionBody_built (aliases : List Rel) (estimate : IR.Behavioral.Expres
 
 theorem coercionBody_meaning (aliases : List Rel) (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate)
     (r : Rel) :
-    Full.Value.Meaning s w τ e t (coercionBody aliases estimate r) n ↔
-      ∃ heads, Full.Value.Meaning s w τ e t (Value.selections aliases r estimate.budget) heads ∧
-        (coercionGuard r heads).Holds s w τ e t ∧
+    Full.Value.Meaning s w τ e t (coercionBody aliases estimate r) n lets ↔
+      ∃ heads, Full.Value.Meaning s w τ e t (Value.selections aliases r estimate.budget) heads lets ∧
+        (coercionGuard r heads).Holds s w τ e t lets ∧
         n = IntegerFold.term .sum (coercionTerms estimate.values heads) (.literal 0) := by
   unfold coercionBody
   rw [Full.Value.bind_meaning _ _ (Full.Value.selections_built _ _ _)
@@ -83,18 +84,18 @@ theorem coercionBody_meaning (aliases : List Rel) (estimate : IR.Behavioral.Expr
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
     (aliases : List Rel) (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate) (r : Rel)
-    (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t))
+    (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t lets))
     (positive : 0 < w) (small : w ≤ 16)
     (terms : ∀ entry ∈ aliases, entry.Term)
     (cover : ∀ x ∈ S, ∃ entry ∈ aliases,
-      Mixed.Unary (completionAtom labels) {x} (entry.eval s w τ e t))
+      Mixed.Unary (completionAtom labels) {x} (entry.eval s w τ e t lets))
     (bound : S.ncard ≤ estimate.budget)
     (values : ∀ z, Sum.inr z ∈ S → estimate.values.Contains z)
     (fits : ∀ z, Sum.inr z ∈ S → Backend.Alloy.fitsInt w z = true)
     (sumFits : (IR.BehavioralArithmetic.setSumRange estimate.budget estimate.values).fits w = true) :
     IntegerObservation s w τ e t
       (Clafer.Behavioral.IntegerObservation.coerce completeIntegers S)
-      (coercionBody aliases estimate r) := by
+      (coercionBody aliases estimate r) lets := by
   refine ⟨coercionBody_built aliases estimate r, ?_, ?_⟩
   · intro n hn
     obtain ⟨heads, selected, guard, rfl⟩ := (coercionBody_meaning aliases estimate r).mp hn
@@ -114,7 +115,7 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
       change Sum.inr i = x at eq
       subst x
       exact values i member
-    have represented : List.Forall₂ (fun n z => Arithmetic.Term n ∧ n.eval s w τ e t = some z)
+    have represented : List.Forall₂ (fun n z => Arithmetic.Term n ∧ n.eval s w τ e t lets = some z)
         (coercionTerms estimate.values heads) zs := by
       dsimp only [coercionTerms, zs]
       rw [List.map_map, List.forall₂_map_left_iff, List.forall₂_map_right_iff, List.forall₂_same]
@@ -124,10 +125,10 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
       change Sum.inr i = decode head at eq
       refine ⟨.scalar _ _ _, ?_⟩
       have singleton := (singles head hh).2
-      change (Integer.scalar estimate.values.lower estimate.values.upper head).eval s w τ e t =
+      change (Integer.scalar estimate.values.lower estimate.values.upper head).eval s w τ e t lets =
         some (completeIntegers.decode (decode head))
       rw [← eq] at singleton member ⊢
-      change (Integer.scalar estimate.values.lower estimate.values.upper head).eval s w τ e t = some i
+      change (Integer.scalar estimate.values.lower estimate.values.upper head).eval s w τ e t lets = some i
       exact scalar_eval_singleton head (by simpa using Mixed.unary_singleton_rows singleton)
         (values i member).1 (values i member).2 (fits i member)
     have fit0 : Backend.Alloy.fitsInt w 0 = true :=
@@ -140,13 +141,13 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
     rwa [← List.sum_eq_foldl] at eval
   · intro z hz
     have typed := ((Clafer.Behavioral.IntegerObservation.coerce_defined_iff completeIntegers S).mp ⟨z, hz⟩).2
-    have rowCover : ∀ row ∈ r.eval s w τ e t,
-        ∃ entry ∈ aliases, (entry.eval s w τ e t).eraseDups = [row] := by
+    have rowCover : ∀ row ∈ r.eval s w τ e t lets,
+        ∃ entry ∈ aliases, (entry.eval s w τ e t lets).eraseDups = [row] := by
       intro row hr
       obtain ⟨x, hx, rfl⟩ := (rows row).mp hr
       obtain ⟨entry, he, hsingle⟩ := cover x hx
       exact ⟨entry, he, Mixed.unary_singleton_rows hsingle⟩
-    have rowBound : (r.eval s w τ e t).toFinset.card ≤ estimate.budget := by
+    have rowBound : (r.eval s w τ e t lets).toFinset.card ≤ estimate.budget := by
       rw [Mixed.unary_card (completionAtom labels).injective rows]
       exact bound
     obtain ⟨heads, selected, _, _, equal⟩ := Selection.selections_complete aliases r estimate.budget terms rowCover rowBound
@@ -155,12 +156,12 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
     exact ⟨(subset_ints labels rows positive small fits).mpr typed, fun row => (equal row).symm⟩
 
 theorem collectionBind {U : Type} {f : U → Atom} {source : Option (Set U)} {a : Value Rel}
-    (ha : CollectionObservation s w τ e t f source a)
+    (ha : CollectionObservation s w τ e t f source a lets)
     (sourceBody : Set U → Option Int) (targetBody : Rel → Value Integer)
     (bodyBuilt : ∀ r, Full.Value.Built (targetBody r))
-    (body : ∀ S r, source = some S → r.Term → Mixed.Unary f S (r.eval s w τ e t) →
-      IntegerObservation s w τ e t (sourceBody S) (targetBody r)) :
-    IntegerObservation s w τ e t (source.bind sourceBody) (a.bind targetBody) := by
+    (body : ∀ S r, source = some S → r.Term → Mixed.Unary f S (r.eval s w τ e t lets) →
+      IntegerObservation s w τ e t (sourceBody S) (targetBody r) lets) :
+    IntegerObservation s w τ e t (source.bind sourceBody) (a.bind targetBody) lets := by
   refine ⟨Full.Value.bind_built a targetBody ha.built bodyBuilt, ?_, ?_⟩
   · intro n hn
     obtain ⟨r, hr, hn⟩ := (Full.Value.bind_meaning a targetBody ha.built bodyBuilt).mp hn
@@ -178,19 +179,19 @@ theorem collectionBind {U : Type} {f : U → Atom} {source : Option (Set U)} {a 
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem coerce (labels : Fin o ↪ Nat) {source : Option (Set (Completion o))} {a : Value Rel}
-    (ha : CollectionObservation s w τ e t (completionAtom labels) source a)
+    (ha : CollectionObservation s w τ e t (completionAtom labels) source a lets)
     (aliases : List Rel) (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate)
     (positive : 0 < w) (small : w ≤ 16)
     (terms : ∀ entry ∈ aliases, entry.Term)
     (cover : ∀ S, source = some S → ∀ x ∈ S, ∃ entry ∈ aliases,
-      Mixed.Unary (completionAtom labels) {x} (entry.eval s w τ e t))
+      Mixed.Unary (completionAtom labels) {x} (entry.eval s w τ e t lets))
     (bound : ∀ S, source = some S → S.ncard ≤ estimate.budget)
     (values : ∀ S, source = some S → ∀ z, Sum.inr z ∈ S → estimate.values.Contains z)
     (fits : ∀ S, source = some S → ∀ z, Sum.inr z ∈ S → Backend.Alloy.fitsInt w z = true)
     (sumFits : (IR.BehavioralArithmetic.setSumRange estimate.budget estimate.values).fits w = true) :
     IntegerObservation s w τ e t
       (source.bind (Clafer.Behavioral.IntegerObservation.coerce completeIntegers))
-      (a.bind (coercionBody aliases estimate)) :=
+      (a.bind (coercionBody aliases estimate)) lets :=
   collectionBind ha _ _ (coercionBody_built aliases estimate)
     (fun S r hs _ rows => coercionBody_source labels S aliases estimate r rows positive small terms
       (cover S hs) (bound S hs) (values S hs) (fits S hs) sumFits)

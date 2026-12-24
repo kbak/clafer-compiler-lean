@@ -8,12 +8,18 @@ namespace ClaferCompiler.Backend.Alloy.Temporal.Text
 open Alloy.Text (Symbol Names Mapping Chunk parens binary unary multText sourceMapChunks RenderError)
 
 -- [impl->req~compiler-alloy-temporal-text~1]
-def relText (d : Nat) (r : Rel) : String :=
+/-- Resolve a quantifier (`isLet = false`) or `let` (`isLet = true`) de Bruijn
+index to its shared lexical `Symbol.binder` level. -/
+def binderLevel (binders : List Bool) (isLet : Bool) (index : Nat) : Nat :=
+  ((((binders.reverse.zipIdx.filter fun (k, _) => k == isLet).reverse)[index]?).map Prod.snd).getD 0
+
+def relText (binders : List Bool) (r : Rel) : String :=
   r.fold {
     empty := fun a => if a == .unary then parens "none" else parens "none -> none"
     sig := fun i => parens (Symbol.signature i).name
     field := fun i => parens (Symbol.field i).name
-    var := fun i => parens (Symbol.binder (d - i - 1)).name
+    var := fun i => parens (Symbol.binder (binderLevel binders false i)).name
+    letVar := fun i => parens (Symbol.binder (binderLevel binders true i)).name
     univ := parens "univ", iden := parens "iden", ints := parens "Int"
     integer := fun n => parens ("Int [ " ++ parens n.repr ++ " ]")
     values := fun owner => parens (Symbol.auxiliary owner).name
@@ -21,12 +27,12 @@ def relText (d : Nat) (r : Rel) : String :=
     product := binary "->", join := binary ".", transpose := unary "~"
     prime := fun r => parens (r ++ " '") } ""
 
-def intText (d : Nat) (n : Integer) : String :=
+def intText (binders : List Bool) (n : Integer) : String :=
   n.fold {
     literal := fun n => parens n.repr
-    count := fun r => unary "#" (relText d r)
+    count := fun r => unary "#" (relText binders r)
     scalar := fun lo hi r =>
-      let rel := relText d r
+      let rel := relText binders r
       let value := parens ("sum [ " ++ rel ++ " ]")
       let guard := binary "and" (unary "one" rel)
         (binary "and" (binary "in" rel (parens "Int"))
@@ -47,20 +53,22 @@ def binaryText : Binary → String
   | .conj => "and" | .disj => "or" | .implies => "implies" | .until => "until"
   | .releases => "releases" | .since => "since" | .triggered => "triggered"
 
-def formulaText (d : Nat) (p : Formula) : String :=
+def formulaText (binders : List Bool) (p : Formula) : String :=
   p.fold {
     truth := fun _ => parens "no none", falsity := fun _ => parens "some none"
-    equal := fun a b d => binary "=" (relText d a) (relText d b)
-    subset := fun a b d => binary "in" (relText d a) (relText d b)
-    mult := fun m r d => if m == .set then
-        binary "in" (parens (relText d r)) (parens (relText d r))
-      else unary (multText m) (relText d r)
-    compare := fun op a b d => binary (match op with | .eq => "=" | .lt => "<" | .le => "=<")
-      (intText d a) (intText d b)
-    unary := fun op p d => unary (unaryText op) (p d)
-    binary := fun op p q d => binary (binaryText op) (p d) (q d)
-    all := fun r p d => parens ("all " ++ (Symbol.binder d).name ++ " : " ++ relText d r ++ " | " ++ p (d + 1))
-    exists_ := fun r p d => parens ("some " ++ (Symbol.binder d).name ++ " : " ++ relText d r ++ " | " ++ p (d + 1)) } (fun _ => "") d
+    equal := fun a b bs => binary "=" (relText bs a) (relText bs b)
+    subset := fun a b bs => binary "in" (relText bs a) (relText bs b)
+    mult := fun m r bs => if m == .set then
+        binary "in" (parens (relText bs r)) (parens (relText bs r))
+      else unary (multText m) (relText bs r)
+    compare := fun op a b bs => binary (match op with | .eq => "=" | .lt => "<" | .le => "=<")
+      (intText bs a) (intText bs b)
+    unary := fun op p bs => unary (unaryText op) (p bs)
+    binary := fun op p q bs => binary (binaryText op) (p bs) (q bs)
+    all := fun r p bs => parens ("all " ++ (Symbol.binder bs.length).name ++ " : " ++ relText bs r ++ " | " ++ p (false :: bs))
+    exists_ := fun r p bs => parens ("some " ++ (Symbol.binder bs.length).name ++ " : " ++ relText bs r ++ " | " ++ p (false :: bs))
+    let_ := fun r p bs => parens ("let " ++ (Symbol.binder bs.length).name ++ " = " ++ relText bs r ++ " | " ++ p (true :: bs)) }
+    (fun _ => "") binders
 
 def signatureChunks (m : Module) (sig : Alloy.Signature) (i : Nat) : List Chunk :=
   let leading := (if m.schema.mutableSignatures[i]?.getD false then "var " else "") ++
@@ -81,13 +89,13 @@ def commandText (c : Command) : String :=
   let scopes := c.scopes.zipIdx.map fun (s, i) =>
     (if s.exact then "exactly " else "") ++ s.size.repr ++ " " ++ (Symbol.signature i).name
   (match c.kind with | .run => "run" | .check => "check") ++
-    " { " ++ formulaText 0 c.body ++ " } for " ++ c.bitwidth.repr ++ " Int , " ++
+    " { " ++ formulaText [] c.body ++ " } for " ++ c.bitwidth.repr ++ " Int , " ++
     c.minSteps.repr ++ " .. " ++ c.maxSteps.repr ++ " steps" ++
     (if scopes.isEmpty then "" else " , " ++ String.intercalate " , " scopes) ++ "\n"
 
 def chunks (m : Module) : List Chunk :=
   (m.schema.declarations.signatures.zipIdx.flatMap fun (s, i) => signatureChunks m s i) ++
-  m.facts.map (fun p => ⟨"fact { " ++ formulaText 0 p ++ " }\n", none⟩) ++
+  m.facts.map (fun p => ⟨"fact { " ++ formulaText [] p ++ " }\n", none⟩) ++
   [⟨commandText m.command, none⟩]
 
 def serialize (m : Module) : String := String.join ((chunks m).map Chunk.text)

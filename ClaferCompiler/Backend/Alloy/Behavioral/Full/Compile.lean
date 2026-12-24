@@ -43,21 +43,21 @@ def estimates (v : IR.BehavioralStructural.Validated k) (b : Bounds) : Expressio
   stepAllowed := fun st => match st with
     | .child d => !integerDeclaration v d
     | _ => true
-  context := ⟨1, Expression.Ranges.hull (integerRange b) ⟨0, 0⟩⟩
-  root := ⟨1, ⟨0, 0⟩⟩
+  context := ⟨1, Expression.Ranges.hull (integerRange b) ⟨0, 0⟩, 0⟩
+  root := ⟨1, ⟨0, 0⟩, 1⟩
   extents := Vector.ofFn fun d =>
     ⟨if integerDeclaration v d then 2 ^ b.bitwidth else min b.objects (declaredScope v b d).size,
-      if integerDeclaration v d then ⟨minInt b.bitwidth, maxInt b.bitwidth⟩ else ⟨0, 0⟩⟩
+      if integerDeclaration v d then ⟨minInt b.bitwidth, maxInt b.bitwidth⟩ else ⟨0, 0⟩, 0⟩
   steps := fun step => match step with
-    | .parent => ⟨b.objects, ⟨0, 0⟩⟩
-    | .child d => ⟨min b.objects (declaredScope v b d).size, ⟨0, 0⟩⟩
+    | .parent => ⟨b.objects, ⟨0, 0⟩, 0⟩
+    | .child d => ⟨min b.objects (declaredScope v b d).size, ⟨0, 0⟩, 0⟩
     | .deref d =>
       match v.analysis.referenceOwners[d] with
-      | none => ⟨0, ⟨0, 0⟩⟩
+      | none => ⟨0, ⟨0, 0⟩, 0⟩
       | some owner => match (v.core.structural.get owner).reference.target with
-        | none => ⟨0, ⟨0, 0⟩⟩
+        | none => ⟨0, ⟨0, 0⟩, 0⟩
         | some target => ⟨min b.objects (declaredScope v b d).size,
-            if integerDeclaration v target then integerRange b else ⟨0, 0⟩⟩
+            if integerDeclaration v target then integerRange b else ⟨0, 0⟩, 0⟩
 
 def scopeFact (scope : Scope) (r : Temporal.Rel) : Temporal.Formula :=
   if scope.exact then .compare .eq (.count r) (.literal (Int.ofNat scope.size))
@@ -80,9 +80,13 @@ def placement (v : IR.BehavioralStructural.Validated k) : Surface.Modifiers.Plac
     | some p => head v p
 
 def context (b : Bounds) : Expressions.Context 0 :=
-  ⟨⟨.var 0, Fin.elim0,
+  { lexical := ⟨.var 0, Fin.elim0,
       (List.range b.objects).map (fun i => .var (i + 1)) ++
-        (integerCandidates ⟨minInt b.bitwidth, maxInt b.bitwidth⟩).map Temporal.Rel.integer⟩, #v[]⟩
+        (integerCandidates ⟨minInt b.bitwidth, maxInt b.bitwidth⟩).map Temporal.Rel.integer⟩
+    estimates := #v[] }
+
+def attachedOwner (v : IR.BehavioralStructural.Validated k) (owners : Temporal.Rel) : Option Nat :=
+  ((List.finRange k).find? fun d => !integerDeclaration v d && owners == head v d).map Fin.val
 
 -- [impl->req~compiler-trace-assurance~1]
 /-- Explicit budget exhaustion is unsupported, never a successful truncation.
@@ -90,9 +94,10 @@ The existing range derivation checks all source operands before target lowering.
 def attached (v : IR.BehavioralStructural.Validated k) (b : Bounds) (fuel : Nat)
     (owners : Temporal.Rel) (a : Expression.Formula k 0) : Except IR.Structural.Diagnostic Temporal.Formula := do
   let _ ← Expression.Ranges.analyze (estimates v b) fuel a #v[]
+  let base := { context b with liveOwner := attachedOwner v owners }
   let ctx := if owners == head v v.core.structural.root then
-    { context b with lexical := { (context b).lexical with this := root v } }
-    else context b
+    { base with lexical := { base.lexical with this := root v }, liveOwner := some v.core.structural.root.val }
+    else base
   let body ← (Expressions.lowerAt v (estimates v b) fuel fuel).formula ctx a
   let property : Temporal.Formula := .unary .always (.all owners (Partial.satisfaction body true))
   return Behavioral.coverPool b.objects property

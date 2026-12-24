@@ -21,7 +21,7 @@ def Binary (f : U → Atom) (R : U → U → Prop) (r : Relation) : Prop :=
   ∀ row, row ∈ r ↔ ∃ x y, R x y ∧ row = [f x, f y]
 
 variable {U : Type} {f : U → Atom} {A B : Set U} {R : U → U → Prop}
-  {a b : Rel} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+  {a b : Rel} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
  theorem unary_singleton (x : U) : Unary f {x} [[f x]] := by
   intro row
@@ -30,22 +30,22 @@ variable {U : Type} {f : U → Atom} {A B : Set U} {R : U → U → Prop}
 theorem unary_empty : Unary f ∅ [] := by intro row; simp
 
 theorem unary_union (ha : a.Term) (hb : b.Term)
-    (hA : Unary f A (a.eval s w τ e t)) (hB : Unary f B (b.eval s w τ e t)) :
-    Unary f (A ∪ B) ((a.union b).eval s w τ e t) := by
+    (hA : Unary f A (a.eval s w τ e t lets)) (hB : Unary f B (b.eval s w τ e t lets)) :
+    Unary f (A ∪ B) ((a.union b).eval s w τ e t lets) := by
   dsimp only [Unary] at hA hB
   intro row
   simp only [Rel.eval, Rel.fold_union ha hb]
-  change row ∈ (a.eval s w τ e t ++ b.eval s w τ e t).eraseDups ↔ _
+  change row ∈ (a.eval s w τ e t lets ++ b.eval s w τ e t lets).eraseDups ↔ _
   simp only [List.mem_eraseDups, List.mem_append, hA, hB, Set.mem_union]
   aesop
 
 theorem unary_inter (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
-    (hA : Unary f A (a.eval s w τ e t)) (hB : Unary f B (b.eval s w τ e t)) :
-    Unary f (A ∩ B) ((a.inter b).eval s w τ e t) := by
+    (hA : Unary f A (a.eval s w τ e t lets)) (hB : Unary f B (b.eval s w τ e t lets)) :
+    Unary f (A ∩ B) ((a.inter b).eval s w τ e t lets) := by
   dsimp only [Unary] at hA hB
   intro row
   simp only [Rel.eval, Rel.fold_inter ha hb]
-  change row ∈ (a.eval s w τ e t).filter (b.eval s w τ e t).contains ↔ _
+  change row ∈ (a.eval s w τ e t lets).filter (b.eval s w τ e t lets).contains ↔ _
   simp only [List.mem_filter, List.contains_iff_mem, hA, hB, Set.mem_inter_iff]
   constructor
   · rintro ⟨⟨x, hx, rfl⟩, y, hy, he⟩
@@ -56,12 +56,12 @@ theorem unary_inter (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
     exact ⟨⟨x, hx, rfl⟩, x, hy, rfl⟩
 
 theorem unary_diff (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
-    (hA : Unary f A (a.eval s w τ e t)) (hB : Unary f B (b.eval s w τ e t)) :
-    Unary f (A \ B) ((a.diff b).eval s w τ e t) := by
+    (hA : Unary f A (a.eval s w τ e t lets)) (hB : Unary f B (b.eval s w τ e t lets)) :
+    Unary f (A \ B) ((a.diff b).eval s w τ e t lets) := by
   dsimp only [Unary] at hA hB
   intro row
   simp only [Rel.eval, Rel.fold_diff ha hb]
-  change row ∈ (a.eval s w τ e t).filter (fun row => !(b.eval s w τ e t).contains row) ↔ _
+  change row ∈ (a.eval s w τ e t lets).filter (fun row => !(b.eval s w τ e t lets).contains row) ↔ _
   simp only [List.mem_filter, Bool.not_eq_true', List.contains_eq_mem,
     decide_eq_false_iff_not, hA, hB, Set.mem_sdiff]
   constructor
@@ -73,12 +73,12 @@ theorem unary_diff (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
     exact hn ((hf (by simpa using he)) ▸ hy)
 
 theorem unary_image (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
-    (hA : Unary f A (a.eval s w τ e t)) (hR : Binary f R (b.eval s w τ e t)) :
-    Unary f {y | ∃ x ∈ A, R x y} ((a.join b).eval s w τ e t) := by
+    (hA : Unary f A (a.eval s w τ e t lets)) (hR : Binary f R (b.eval s w τ e t lets)) :
+    Unary f {y | ∃ x ∈ A, R x y} ((a.join b).eval s w τ e t lets) := by
   intro row
   simp only [Rel.eval, Rel.fold_join ha hb]
-  change row ∈ ((a.eval s w τ e t).flatMap fun x =>
-    ((b.eval s w τ e t).filter fun y => x.getLast? == y.head?).map
+  change row ∈ ((a.eval s w τ e t lets).flatMap fun x =>
+    ((b.eval s w τ e t lets).filter fun y => x.getLast? == y.head?).map
       fun y => x.dropLast ++ y.drop 1).eraseDups ↔ _
   simp only [List.mem_eraseDups, List.mem_flatMap, List.mem_map, List.mem_filter]
   constructor
@@ -93,9 +93,9 @@ theorem unary_image (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
       [f x, f z], ⟨(hR _).mpr ⟨x, z, hxz, rfl⟩, by simp⟩, by simp⟩
 
 theorem unary_subset (hf : Function.Injective f)
-    (hA : Unary f A (a.eval s w τ e t)) (hB : Unary f B (b.eval s w τ e t)) :
-    (Formula.subset a b).Holds s w τ e t ↔ A ⊆ B := by
-  change (∀ row, row ∈ a.eval s w τ e t → row ∈ b.eval s w τ e t) ↔ _
+    (hA : Unary f A (a.eval s w τ e t lets)) (hB : Unary f B (b.eval s w τ e t lets)) :
+    (Formula.subset a b).Holds s w τ e t lets ↔ A ⊆ B := by
+  change (∀ row, row ∈ a.eval s w τ e t lets → row ∈ b.eval s w τ e t lets) ↔ _
   constructor
   · intro h x hx
     obtain ⟨y, hy, he⟩ := (hB _).mp (h _ ((hA _).mpr ⟨x, hx, rfl⟩))
@@ -105,9 +105,9 @@ theorem unary_subset (hf : Function.Injective f)
     exact (hB _).mpr ⟨x, h hx, rfl⟩
 
 theorem unary_equal (hf : Function.Injective f)
-    (hA : Unary f A (a.eval s w τ e t)) (hB : Unary f B (b.eval s w τ e t)) :
-    (Formula.equal a b).Holds s w τ e t ↔ A = B := by
-  change (∀ row, row ∈ a.eval s w τ e t ↔ row ∈ b.eval s w τ e t) ↔ _
+    (hA : Unary f A (a.eval s w τ e t lets)) (hB : Unary f B (b.eval s w τ e t lets)) :
+    (Formula.equal a b).Holds s w τ e t lets ↔ A = B := by
+  change (∀ row, row ∈ a.eval s w τ e t lets ↔ row ∈ b.eval s w τ e t lets) ↔ _
   constructor
   · intro h
     apply Set.Subset.antisymm
@@ -120,8 +120,8 @@ theorem unary_equal (hf : Function.Injective f)
 
 variable {S : U → U → Prop}
 theorem binary_union (ha : a.Term) (hb : b.Term)
-    (hR : Binary f R (a.eval s w τ e t)) (hS : Binary f S (b.eval s w τ e t)) :
-    Binary f (fun x y => R x y ∨ S x y) ((a.union b).eval s w τ e t) := by
+    (hR : Binary f R (a.eval s w τ e t lets)) (hS : Binary f S (b.eval s w τ e t lets)) :
+    Binary f (fun x y => R x y ∨ S x y) ((a.union b).eval s w τ e t lets) := by
   intro row
   rw [Rel.eval_union ha hb]
   simp only [List.mem_eraseDups, List.mem_append, hR row, hS row]
@@ -134,8 +134,8 @@ theorem binary_congr {r : Relation} (hr : Binary f R r) (he : ∀ x y, R x y ↔
   simp only [he]
 
 theorem binary_product (ha : a.Term) (hb : b.Term)
-    (hA : Unary f A (a.eval s w τ e t)) (hB : Unary f B (b.eval s w τ e t)) :
-    Binary f (fun x y => x ∈ A ∧ y ∈ B) ((a.product b).eval s w τ e t) := by
+    (hA : Unary f A (a.eval s w τ e t lets)) (hB : Unary f B (b.eval s w τ e t lets)) :
+    Binary f (fun x y => x ∈ A ∧ y ∈ B) ((a.product b).eval s w τ e t lets) := by
   intro row
   rw [Rel.eval_product ha hb]
   simp only [List.mem_eraseDups, List.mem_flatMap, List.mem_map]
@@ -149,8 +149,8 @@ theorem binary_product (ha : a.Term) (hb : b.Term)
       [f y], (hB _).mpr ⟨y, hy, rfl⟩, rfl⟩
 
 theorem binary_inter (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
-    (hR : Binary f R (a.eval s w τ e t)) (hS : Binary f S (b.eval s w τ e t)) :
-    Binary f (fun x y => R x y ∧ S x y) ((a.inter b).eval s w τ e t) := by
+    (hR : Binary f R (a.eval s w τ e t lets)) (hS : Binary f S (b.eval s w τ e t lets)) :
+    Binary f (fun x y => R x y ∧ S x y) ((a.inter b).eval s w τ e t lets) := by
   intro row
   rw [Rel.eval_inter ha hb]
   simp only [List.mem_filter, List.contains_iff_mem]
@@ -166,8 +166,8 @@ theorem binary_inter (hf : Function.Injective f) (ha : a.Term) (hb : b.Term)
     exact ⟨(hR _).mpr ⟨x, y, hr, rfl⟩, (hS _).mpr ⟨x, y, hs, rfl⟩⟩
 
 theorem binary_transpose (ha : a.Term)
-    (hR : Binary f R (a.eval s w τ e t)) :
-    Binary f (fun x y => R y x) (a.transpose.eval s w τ e t) := by
+    (hR : Binary f R (a.eval s w τ e t lets)) :
+    Binary f (fun x y => R y x) (a.transpose.eval s w τ e t lets) := by
   intro row
   rw [Rel.eval_transpose ha]
   simp only [List.mem_eraseDups, List.mem_map]

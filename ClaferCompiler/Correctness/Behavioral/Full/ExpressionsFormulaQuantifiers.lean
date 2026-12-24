@@ -8,11 +8,11 @@ open Backend.Alloy.Temporal
 open Encoding
 
 namespace Mixed
-variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
   {f : U → Atom} {D : Set U} {r d : Rel} {a b p : Formula}
 
-theorem all_unary (hp : p.Built) (hr : Unary f D (r.eval s w τ e t)) :
-    (Formula.all r p).Holds s w τ e t ↔ ∀ x ∈ D, p.Holds s w τ (f x :: e) t := by
+theorem all_unary (hp : p.Built) (hr : Unary f D (r.eval s w τ e t lets)) :
+    (Formula.all r p).Holds s w τ e t lets ↔ ∀ x ∈ D, p.Holds s w τ (f x :: e) t lets := by
   rw [holds_all hp]
   constructor
   · intro h x hx; exact h _ ((hr _).mpr ⟨x, hx, rfl⟩)
@@ -22,8 +22,8 @@ theorem all_unary (hp : p.Built) (hr : Unary f D (r.eval s w τ e t)) :
     subst y
     exact h x hx
 
-theorem exists_unary (hp : p.Built) (hr : Unary f D (r.eval s w τ e t)) :
-    (Formula.exists_ r p).Holds s w τ e t ↔ ∃ x ∈ D, p.Holds s w τ (f x :: e) t := by
+theorem exists_unary (hp : p.Built) (hr : Unary f D (r.eval s w τ e t lets)) :
+    (Formula.exists_ r p).Holds s w τ e t lets ↔ ∃ x ∈ D, p.Holds s w τ (f x :: e) t lets := by
   rw [holds_exists hp]
   constructor
   · rintro ⟨y, hy, h⟩
@@ -35,20 +35,20 @@ theorem exists_unary (hp : p.Built) (hr : Unary f D (r.eval s w τ e t)) :
     exact ⟨_, (hr _).mpr ⟨x, hx, rfl⟩, h⟩
 
 theorem equal_variables (hf : Function.Injective f) (x y : U) :
-    (Formula.equal (.var 0) (.var 1)).Holds s w τ (f y :: f x :: e) t ↔ y = x := by
-  have h : Unary f {y} ((Rel.var 0).eval s w τ (f y :: f x :: e) t) := unary_singleton y
-  have h' : Unary f {x} ((Rel.var 1).eval s w τ (f y :: f x :: e) t) := unary_singleton x
+    (Formula.equal (.var 0) (.var 1)).Holds s w τ (f y :: f x :: e) t lets ↔ y = x := by
+  have h : Unary f {y} ((Rel.var 0).eval s w τ (f y :: f x :: e) t lets) := unary_singleton y
+  have h' : Unary f {x} ((Rel.var 1).eval s w τ (f y :: f x :: e) t lets) := unary_singleton x
   exact (unary_equal hf h h').trans (by simp)
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem unique_meaning (hf : Function.Injective f) (hd : d.Term)
-    (hD : Unary f D (d.eval s w τ e t)) (ha : a.Built)
+    (hD : Unary f D (d.eval s w τ e t lets)) (ha : a.Built)
     (P : U → Prop)
-    (hP : ∀ x ∈ D, ∀ y ∈ D, a.Holds s w τ (f y :: f x :: e) t ↔ P y)
+    (hP : ∀ x ∈ D, ∀ y ∈ D, a.Holds s w τ (f y :: f x :: e) t lets ↔ P y)
     (x : U) (hx : x ∈ D) :
     (Formula.all (Backend.Alloy.Behavioral.shift 1 d) (.binary .implies a (.equal (.var 0) (.var 1)))).Holds
-      s w τ (f x :: e) t ↔ ∀ y ∈ D, P y → y = x := by
-  have hD' : Unary f D ((Backend.Alloy.Behavioral.shift 1 d).eval s w τ (f x :: e) t) := by
+      s w τ (f x :: e) t lets ↔ ∀ y ∈ D, P y → y = x := by
+  have hD' : Unary f D ((Backend.Alloy.Behavioral.shift 1 d).eval s w τ (f x :: e) t lets) := by
     rw [show (1 : Nat) = ([f x] : Environment).length from rfl,
       show f x :: e = [f x] ++ e from rfl, shift_eval hd]
     exact hD
@@ -60,16 +60,16 @@ theorem unique_meaning (hf : Function.Injective f) (hd : d.Term)
   rw [holds_implies ha (.equal _ _), hP x hx y hy, equal_variables hf]
 
 theorem one_meaning (hf : Function.Injective f) (hd : d.Term)
-    (hD : Unary f D (d.eval s w τ e t)) (ha : a.Built) (hb : b.Built)
+    (hD : Unary f D (d.eval s w τ e t lets)) (ha : a.Built) (hb : b.Built)
     (P : U → Prop)
-    (hP : ∀ x ∈ D, a.Holds s w τ (f x :: e) t ↔ P x)
-    (hQ : ∀ x ∈ D, ∀ y ∈ D, b.Holds s w τ (f y :: f x :: e) t ↔ P y) :
+    (hP : ∀ x ∈ D, a.Holds s w τ (f x :: e) t lets ↔ P x)
+    (hQ : ∀ x ∈ D, ∀ y ∈ D, b.Holds s w τ (f y :: f x :: e) t lets ↔ P y) :
     (Formula.exists_ d (.binary .conj a (.all (Backend.Alloy.Behavioral.shift 1 d)
-      (.binary .implies b (.equal (.var 0) (.var 1)))))).Holds s w τ e t ↔
+      (.binary .implies b (.equal (.var 0) (.var 1)))))).Holds s w τ e t lets ↔
       Clafer.Behavioral.Quantifier.one.eval D P := by
   rw [exists_unary (.binary .conj ha (.all _ (.binary .implies hb (.equal _ _)))) hD]
-  have step : ∀ x ∈ D, (a.Holds s w τ (f x :: e) t ∧
-      (Formula.all (Backend.Alloy.Behavioral.shift 1 d) (.binary .implies b (.equal (.var 0) (.var 1)))).Holds s w τ (f x :: e) t) ↔
+  have step : ∀ x ∈ D, (a.Holds s w τ (f x :: e) t lets ∧
+      (Formula.all (Backend.Alloy.Behavioral.shift 1 d) (.binary .implies b (.equal (.var 0) (.var 1)))).Holds s w τ (f x :: e) t lets) ↔
       P x ∧ ∀ y ∈ D, P y → y = x := by
     intro x hx
     rw [hP x hx, unique_meaning hf hd hD hb P hQ x hx]
@@ -80,17 +80,17 @@ theorem one_meaning (hf : Function.Injective f) (hd : d.Term)
   aesop
 
 theorem lone_meaning (hf : Function.Injective f) (hd : d.Term)
-    (hD : Unary f D (d.eval s w τ e t)) (ha : a.Built) (hb : b.Built)
+    (hD : Unary f D (d.eval s w τ e t lets)) (ha : a.Built) (hb : b.Built)
     (P : U → Prop)
-    (hP : ∀ x ∈ D, a.Holds s w τ (f x :: e) t ↔ P x)
-    (hQ : ∀ x ∈ D, ∀ y ∈ D, b.Holds s w τ (f y :: f x :: e) t ↔ P y) :
+    (hP : ∀ x ∈ D, a.Holds s w τ (f x :: e) t lets ↔ P x)
+    (hQ : ∀ x ∈ D, ∀ y ∈ D, b.Holds s w τ (f y :: f x :: e) t lets ↔ P y) :
     (Formula.all d (.binary .implies a (.all (Backend.Alloy.Behavioral.shift 1 d)
-      (.binary .implies b (.equal (.var 0) (.var 1)))))).Holds s w τ e t ↔
+      (.binary .implies b (.equal (.var 0) (.var 1)))))).Holds s w τ e t lets ↔
       Clafer.Behavioral.Quantifier.lone.eval D P := by
   rw [all_unary (.binary .implies ha (.all _ (.binary .implies hb (.equal _ _)))) hD]
   simp only [holds_implies ha (.all _ (.binary .implies hb (.equal _ _)))]
-  have step : ∀ x ∈ D, (a.Holds s w τ (f x :: e) t →
-      (Formula.all (Backend.Alloy.Behavioral.shift 1 d) (.binary .implies b (.equal (.var 0) (.var 1)))).Holds s w τ (f x :: e) t) ↔
+  have step : ∀ x ∈ D, (a.Holds s w τ (f x :: e) t lets →
+      (Formula.all (Backend.Alloy.Behavioral.shift 1 d) (.binary .implies b (.equal (.var 0) (.var 1)))).Holds s w τ (f x :: e) t lets) ↔
       P x → ∀ y ∈ D, P y → y = x := by
     intro x hx
     rw [hP x hx, unique_meaning hf hd hD hb P hQ x hx]
@@ -102,20 +102,20 @@ theorem lone_meaning (hf : Function.Injective f) (hd : d.Term)
 end Mixed
 namespace FormulaObservation
 variable {A D : Nat → Type} {C U : Type} {s : Schema} {w : Nat} {τ : Trace}
-  {e : Environment} {t : Nat} {σ : Clafer.Behavioral.Trace C U}
+  {e : Environment} {t : Nat} {lets : LetEnv} {σ : Clafer.Behavioral.Trace C U}
   {O : Clafer.Behavioral.PartialObservation A D U} {ρ : Clafer.Behavioral.Environment U n}
   {a : Clafer.Behavioral.Formula A D (n + 1)} {d : D n} {S : Set U} {f : U → Atom}
   {domain : Rel} {one two : Backend.Alloy.Behavioral.Partial.Translation}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem quantify (q : IR.Behavioral.Quantifier) (hf : Function.Injective f)
-    (term : domain.Term) (rows : Mixed.Unary f S (domain.eval s w τ e t))
+    (term : domain.Term) (rows : Mixed.Unary f S (domain.eval s w τ e t lets))
     (source : O.domain d ρ t = some S) (ho : Partial.Built one) (ht : Partial.Built two)
-    (first : ∀ x ∈ S, FormulaObservation s w τ (f x :: e) t σ O (ρ.push {x}) a one)
+    (first : ∀ x ∈ S, FormulaObservation s w τ (f x :: e) t σ O (ρ.push {x}) a one lets)
     (second : ∀ x ∈ S, ∀ y ∈ S,
-      FormulaObservation s w τ (f y :: f x :: e) t σ O (ρ.push {y}) a two) :
+      FormulaObservation s w τ (f y :: f x :: e) t σ O (ρ.push {y}) a two lets) :
     FormulaObservation s w τ e t σ O ρ (.quant (SemanticsBridge.Behavioral.quantifier q) d a)
-      (Backend.Alloy.Behavioral.Partial.quantify q domain .truth one two) := by
+      (Backend.Alloy.Behavioral.Partial.quantify q domain .truth one two) lets := by
   have canon : O.canonical.domain d ρ t = S := by
     simp [Clafer.Behavioral.PartialObservation.canonical, Clafer.Behavioral.PartialObservation.complete, source]
   have original : (Clafer.Behavioral.Formula.quant (SemanticsBridge.Behavioral.quantifier q) d a).Defined σ O ρ t ↔
@@ -130,18 +130,18 @@ theorem quantify (q : IR.Behavioral.Quantifier) (hf : Function.Injective f)
     | one => exact atomic_built (.exists_ _ (.binary .conj ho.truth.raw (.all _ (.binary .implies ht.truth.raw (.equal _ _)))))
     | lone => exact atomic_built (.all _ (.binary .implies ho.truth.raw (.all _ (.binary .implies ht.truth.raw (.equal _ _)))))
   refine ⟨hb, ?_, ?_, ?_, ?_⟩
-  · rw [Partial.quantify_domain q domain .truth .truth one two ho, holds_truth, true_and,
+  · rw [Partial.quantify_domain q domain .truth .truth one two ho lets, holds_truth, true_and,
       ← holds_all ho.defined, Mixed.all_unary ho.defined rows, original]
     exact forall_congr' (fun x => imp_congr_right (fun hx => (first x hx).defined))
   · intro hd
     have hd := original.mp hd
-    have hr : ∀ x ∈ S, one.truth.raw.Holds s w τ (f x :: e) t ↔ a.raw σ O.canonical (ρ.push {x}) t :=
+    have hr : ∀ x ∈ S, one.truth.raw.Holds s w τ (f x :: e) t lets ↔ a.raw σ O.canonical (ρ.push {x}) t :=
       fun x hx => (first x hx).raw (hd x hx)
-    have hp : ∀ x ∈ S, one.truth.positive.Holds s w τ (f x :: e) t ↔ a.denote σ O.canonical true (ρ.push {x}) t :=
+    have hp : ∀ x ∈ S, one.truth.positive.Holds s w τ (f x :: e) t lets ↔ a.denote σ O.canonical true (ρ.push {x}) t :=
       fun x hx => (first x hx).positive (hd x hx)
-    have hn : ∀ x ∈ S, one.truth.negative.Holds s w τ (f x :: e) t ↔ a.denote σ O.canonical false (ρ.push {x}) t :=
+    have hn : ∀ x ∈ S, one.truth.negative.Holds s w τ (f x :: e) t lets ↔ a.denote σ O.canonical false (ρ.push {x}) t :=
       fun x hx => (first x hx).negative (hd x hx)
-    have hr₂ : ∀ x ∈ S, ∀ y ∈ S, two.truth.raw.Holds s w τ (f y :: f x :: e) t ↔ a.raw σ O.canonical (ρ.push {y}) t :=
+    have hr₂ : ∀ x ∈ S, ∀ y ∈ S, two.truth.raw.Holds s w τ (f y :: f x :: e) t lets ↔ a.raw σ O.canonical (ρ.push {y}) t :=
       fun x hx y hy => (second x hx y hy).raw (hd y hy)
     cases q with
     | all =>
@@ -172,13 +172,13 @@ theorem quantify (q : IR.Behavioral.Quantifier) (hf : Function.Injective f)
       exact Mixed.lone_meaning hf term rows ho.truth.raw ht.truth.raw _ hr hr₂
   · intro hd
     have hd := original.mp hd
-    have hr : ∀ x ∈ S, one.truth.raw.Holds s w τ (f x :: e) t ↔ a.raw σ O.canonical (ρ.push {x}) t :=
+    have hr : ∀ x ∈ S, one.truth.raw.Holds s w τ (f x :: e) t lets ↔ a.raw σ O.canonical (ρ.push {x}) t :=
       fun x hx => (first x hx).raw (hd x hx)
-    have hp : ∀ x ∈ S, one.truth.positive.Holds s w τ (f x :: e) t ↔ a.denote σ O.canonical true (ρ.push {x}) t :=
+    have hp : ∀ x ∈ S, one.truth.positive.Holds s w τ (f x :: e) t lets ↔ a.denote σ O.canonical true (ρ.push {x}) t :=
       fun x hx => (first x hx).positive (hd x hx)
-    have hn : ∀ x ∈ S, one.truth.negative.Holds s w τ (f x :: e) t ↔ a.denote σ O.canonical false (ρ.push {x}) t :=
+    have hn : ∀ x ∈ S, one.truth.negative.Holds s w τ (f x :: e) t lets ↔ a.denote σ O.canonical false (ρ.push {x}) t :=
       fun x hx => (first x hx).negative (hd x hx)
-    have hr₂ : ∀ x ∈ S, ∀ y ∈ S, two.truth.raw.Holds s w τ (f y :: f x :: e) t ↔ a.raw σ O.canonical (ρ.push {y}) t :=
+    have hr₂ : ∀ x ∈ S, ∀ y ∈ S, two.truth.raw.Holds s w τ (f y :: f x :: e) t lets ↔ a.raw σ O.canonical (ρ.push {y}) t :=
       fun x hx y hy => (second x hx y hy).raw (hd y hy)
     cases q with
     | all =>
@@ -206,13 +206,13 @@ theorem quantify (q : IR.Behavioral.Quantifier) (hf : Function.Injective f)
       exact Mixed.lone_meaning hf term rows ho.truth.raw ht.truth.raw _ hr hr₂
   · intro hd
     have hd := original.mp hd
-    have hr : ∀ x ∈ S, one.truth.raw.Holds s w τ (f x :: e) t ↔ a.raw σ O.canonical (ρ.push {x}) t :=
+    have hr : ∀ x ∈ S, one.truth.raw.Holds s w τ (f x :: e) t lets ↔ a.raw σ O.canonical (ρ.push {x}) t :=
       fun x hx => (first x hx).raw (hd x hx)
-    have hp : ∀ x ∈ S, one.truth.positive.Holds s w τ (f x :: e) t ↔ a.denote σ O.canonical true (ρ.push {x}) t :=
+    have hp : ∀ x ∈ S, one.truth.positive.Holds s w τ (f x :: e) t lets ↔ a.denote σ O.canonical true (ρ.push {x}) t :=
       fun x hx => (first x hx).positive (hd x hx)
-    have hn : ∀ x ∈ S, one.truth.negative.Holds s w τ (f x :: e) t ↔ a.denote σ O.canonical false (ρ.push {x}) t :=
+    have hn : ∀ x ∈ S, one.truth.negative.Holds s w τ (f x :: e) t lets ↔ a.denote σ O.canonical false (ρ.push {x}) t :=
       fun x hx => (first x hx).negative (hd x hx)
-    have hr₂ : ∀ x ∈ S, ∀ y ∈ S, two.truth.raw.Holds s w τ (f y :: f x :: e) t ↔ a.raw σ O.canonical (ρ.push {y}) t :=
+    have hr₂ : ∀ x ∈ S, ∀ y ∈ S, two.truth.raw.Holds s w τ (f y :: f x :: e) t lets ↔ a.raw σ O.canonical (ρ.push {y}) t :=
       fun x hx y hy => (second x hx y hy).raw (hd y hy)
     cases q with
     | all =>

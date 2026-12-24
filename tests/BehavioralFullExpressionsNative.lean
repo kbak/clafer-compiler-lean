@@ -14,15 +14,15 @@ abbrev Source := Expression.Formula 7 1
 
 def inputs : Expression.Ranges.Inputs 7 where
   width := 5
-  context := ⟨1, ⟨0, 0⟩⟩
-  root := ⟨1, ⟨0, 0⟩⟩
-  extents := Vector.replicate 7 ⟨2, ⟨-2, 2⟩⟩
-  steps := fun _ => ⟨2, ⟨-2, 2⟩⟩
+  context := ⟨1, ⟨0, 0⟩, 0⟩
+  root := ⟨1, ⟨0, 0⟩, 1⟩
+  extents := Vector.replicate 7 ⟨2, ⟨-2, 2⟩, 0⟩
+  steps := fun _ => ⟨2, ⟨-2, 2⟩, 0⟩
 
 def context : Expressions.Context 1 where
   lexical := ⟨.sig 0, fun _ => .sig 0,
     [.sig 0, .integer (-2), .integer (-1), .integer 0, .integer 1, .integer 2]⟩
-  estimates := #v[⟨1, ⟨0, 0⟩⟩]
+  estimates := #v[⟨1, ⟨0, 0⟩, 0⟩]
 
 def number (i : Int) : Expression.Collection 7 n := .literal i
 
@@ -136,7 +136,17 @@ def sourceCases : List Case := [
   { sample "full-expr-this-integer-live" true
       (equal (.set .this) (number 2)) with integerThis := true },
   { sample "full-expr-integer-initially" false
-      (.initially (.not .truth)) with integerThis := true }
+      (.initially (.not .truth)) with integerThis := true },
+  { sample "full-expr-let-rigid-temporal" true
+      (.letSet (number 2) (.next (equal (.set (.var 0)) (number 2)))) with integerThis := true },
+  { sample "full-expr-let-non-temporal-mutable" true
+      (.letSet (.set .this) (equal (.set (.var 0)) (.set .this))) with integerThis := true },
+  { sample "full-expr-let-temporal-computed-int" true
+      (.letSet (.integer (.binary .add (.literal 1) (.literal 1)))
+        (.next (equal (.set (.var 0)) (number 2)))) with integerThis := true },
+  { sample "full-expr-let-temporal-optional-empty" true
+      (.letSet (.ite (.not .truth) (number 1) (.set .empty))
+        (.next (equal (.set (.var 0)) (.set .empty)))) with integerThis := true }
 ]
 
 def cases : Except String (List (String × Bool × Module)) := sourceCases.mapM fun c => do
@@ -144,7 +154,7 @@ def cases : Except String (List (String × Bool × Module)) := sourceCases.mapM 
       {context.lexical with aliases := context.lexical.aliases ++ [.integer 2, .integer 2]}
     else context.lexical
   let lexical := if c.integerThis then {lexical with this := .integer 2} else lexical
-  let inputs := if c.integerThis then {inputs with context := ⟨1, ⟨2, 2⟩⟩} else inputs
+  let inputs := if c.integerThis then {inputs with context := ⟨1, ⟨2, 2⟩, 0⟩} else inputs
   let compiled ← (Expressions.lower BehavioralStructural.validated inputs
     {context with lexical := lexical} c.source 128 c.enough).mapError (·.code)
   let base := AlloyTemporal.base (c.query.body compiled) [.mult .one (.sig 0)]

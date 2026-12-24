@@ -41,17 +41,17 @@ theorem unary_singleton_rows (represented : Unary f {x} rows) : rows.eraseDups =
 end Mixed
 
 variable {U : Type} {f : U → Atom} {S : Set U}
-  {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+  {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
   {domain : Rel} {aliases selected : List Rel} {budget : Nat}
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem source_selection_cardinality (hf : Function.Injective f)
-    (represented : Mixed.Unary f S (domain.eval s w τ e t))
+    (represented : Mixed.Unary f S (domain.eval s w τ e t lets))
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ x ∈ S, ∃ entry ∈ aliases, Mixed.Unary f {x} (entry.eval s w τ e t))
+    (cover : ∀ x ∈ S, ∃ entry ∈ aliases, Mixed.Unary f {x} (entry.eval s w τ e t lets))
     (bound : S.ncard ≤ budget)
     (chosen : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) selected) :
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) selected lets) :
     selected.length = S.ncard := by
   rw [← Mixed.unary_card hf represented]
   apply Selection.selections_cardinality aliases domain budget terms ?_ ?_ chosen
@@ -62,20 +62,20 @@ theorem source_selection_cardinality (hf : Function.Injective f)
   · rwa [Mixed.unary_card hf represented]
 
 theorem source_capture_complete (hf : Function.Injective f)
-    (represented : Mixed.Unary f S (domain.eval s w τ e t))
+    (represented : Mixed.Unary f S (domain.eval s w τ e t lets))
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ x ∈ S, ∃ entry ∈ aliases, Mixed.Unary f {x} (entry.eval s w τ e t))
+    (cover : ∀ x ∈ S, ∃ entry ∈ aliases, Mixed.Unary f {x} (entry.eval s w τ e t lets))
     (bound : S.ncard ≤ budget) :
     ∃ frozen, Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen ∧
-      Mixed.Unary f S (frozen.eval s w τ e t) := by
-  have rowCover : ∀ row ∈ domain.eval s w τ e t,
-      ∃ entry ∈ aliases, (entry.eval s w τ e t).eraseDups = [row] := by
+      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen lets ∧
+      Mixed.Unary f S (frozen.eval s w τ e t lets) := by
+  have rowCover : ∀ row ∈ domain.eval s w τ e t lets,
+      ∃ entry ∈ aliases, (entry.eval s w τ e t lets).eraseDups = [row] := by
     intro row hr
     obtain ⟨x, hx, rfl⟩ := (represented row).mp hr
     obtain ⟨entry, he, hs⟩ := cover x hx
     exact ⟨entry, he, Mixed.unary_singleton_rows hs⟩
-  have rowBound : (domain.eval s w τ e t).toFinset.card ≤ budget := by
+  have rowBound : (domain.eval s w τ e t lets).toFinset.card ≤ budget := by
     rwa [Mixed.unary_card hf represented]
   obtain ⟨frozen, h⟩ := Selection.capture_complete aliases domain budget terms rowCover rowBound
   refine ⟨frozen, h, ?_⟩
@@ -85,12 +85,13 @@ theorem source_capture_complete (hf : Function.Injective f)
 
 /-- Captured aliases keep their rows across time, even when the corresponding
 object is absent from a later live extent. -/
-structure Stable (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (r : Rel) : Prop where
+structure Stable (s : Schema) (w : Nat) (τ : Trace) (e : Environment) (r : Rel)
+    (lets : LetEnv := []) : Prop where
   term : r.Term
-  rows : ∀ t u row, row ∈ r.eval s w τ e t ↔ row ∈ r.eval s w τ e u
+  rows : ∀ t u row, row ∈ r.eval s w τ e t lets ↔ row ∈ r.eval s w τ e u lets
 
-theorem Stable.union (rs : List Rel) (stable : ∀ r ∈ rs, Stable s w τ e r) :
-    Stable s w τ e (Backend.Alloy.Behavioral.Full.union rs) := by
+theorem Stable.union (rs : List Rel) (stable : ∀ r ∈ rs, Stable s w τ e r lets) :
+    Stable s w τ e (Backend.Alloy.Behavioral.Full.union rs) lets := by
   have terms : ∀ r ∈ rs, r.Term := fun r hr => (stable r hr).term
   refine ⟨union_term rs terms _ (.empty _), ?_⟩
   intro t u row
@@ -105,9 +106,9 @@ theorem Stable.union (rs : List Rel) (stable : ∀ r ∈ rs, Stable s w τ e r) 
     exact ⟨r, hr, ((stable r hr).rows t u row).mpr hrow⟩
 
 theorem capture_origin (h : Value.Meaning s w τ e t
-    (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen) :
+    (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen lets) :
     ∃ chosen, Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) chosen ∧
+      (Backend.Alloy.Behavioral.Full.Value.selections aliases domain budget) chosen lets ∧
       frozen = Backend.Alloy.Behavioral.Full.union chosen := by
   have body (chosen : List Rel) : Value.Built
       (Backend.Alloy.Behavioral.Full.Value.mk
@@ -123,19 +124,19 @@ theorem capture_origin (h : Value.Meaning s w τ e t
   exact ⟨chosen, hc, hg.2⟩
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
-theorem capture_stable (stable : ∀ entry ∈ aliases, Stable s w τ e entry)
+theorem capture_stable (stable : ∀ entry ∈ aliases, Stable s w τ e entry lets)
     (h : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen) :
-    Stable s w τ e frozen := by
+      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen lets) :
+    Stable s w τ e frozen lets := by
   obtain ⟨chosen, hc, rfl⟩ := capture_origin h
   exact Stable.union chosen (fun entry he => stable entry
     (Selection.selections_members aliases domain budget hc entry he))
 
-theorem source_capture_frozen (represented : Mixed.Unary f S (domain.eval s w τ e t))
-    (stable : ∀ entry ∈ aliases, Stable s w τ e entry)
+theorem source_capture_frozen (represented : Mixed.Unary f S (domain.eval s w τ e t lets))
+    (stable : ∀ entry ∈ aliases, Stable s w τ e entry lets)
     (h : Value.Meaning s w τ e t
-      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen) :
-    ∀ u, Mixed.Unary f S (frozen.eval s w τ e u) := by
+      (Backend.Alloy.Behavioral.Full.Value.capture aliases domain budget) frozen lets) :
+    ∀ u, Mixed.Unary f S (frozen.eval s w τ e u lets) := by
   intro u row
   rw [← (capture_stable stable h).rows t u row, ← Value.capture_sound aliases domain budget h row]
   exact represented row

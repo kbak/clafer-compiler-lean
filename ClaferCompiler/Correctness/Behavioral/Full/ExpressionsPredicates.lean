@@ -9,17 +9,17 @@ open Encoding
 
 namespace FormulaObservation
 variable {A D : Nat → Type} {C U : Type} {s : Schema} {w : Nat} {τ : Trace}
-  {e : Environment} {t : Nat} {σ : Clafer.Behavioral.Trace C U}
+  {e : Environment} {t : Nat} {lets : LetEnv} {σ : Clafer.Behavioral.Trace C U}
   {O : Clafer.Behavioral.PartialObservation A D U} {ρ : Clafer.Behavioral.Environment U n}
   {a : A n} {defined value : Formula}
 
 theorem atom (hd : defined.Built) (hv : value.Built)
-    (domain : defined.Holds s w τ e t ↔ (O.atom a ρ t).isSome = true)
-    (truth : ∀ P, O.atom a ρ t = some P → (value.Holds s w τ e t ↔ P)) :
+    (domain : defined.Holds s w τ e t lets ↔ (O.atom a ρ t).isSome = true)
+    (truth : ∀ P, O.atom a ρ t = some P → (value.Holds s w τ e t lets ↔ P)) :
     FormulaObservation s w τ e t σ O ρ (.atom a)
-      (Backend.Alloy.Behavioral.Partial.atom defined value) := by
+      (Backend.Alloy.Behavioral.Partial.atom defined value) lets := by
   have meaning (h : (Clafer.Behavioral.Formula.atom a).Defined σ O ρ t) :
-      value.Holds s w τ e t ↔ O.canonical.atom a ρ t := by
+      value.Holds s w τ e t lets ↔ O.canonical.atom a ρ t := by
     obtain ⟨P, hp⟩ := h
     simpa [Clafer.Behavioral.PartialObservation.canonical, Clafer.Behavioral.PartialObservation.complete, hp]
       using truth P hp
@@ -31,12 +31,12 @@ theorem atom (hd : defined.Built) (hv : value.Built)
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem predicate (leaf : A n) (a : Backend.Alloy.Behavioral.Full.Value α) (p : α → Formula)
     (ha : Value.Built a) (hp : ∀ x, (p x).Built)
-    (sound : ∀ x, Value.Meaning s w τ e t a x →
-      ∃ P, O.atom leaf ρ t = some P ∧ ((p x).Holds s w τ e t ↔ P))
-    (complete : ∀ P, O.atom leaf ρ t = some P → ∃ x, Value.Meaning s w τ e t a x) :
-    FormulaObservation s w τ e t σ O ρ (.atom leaf) (a.predicate p) := by
+    (sound : ∀ x, Value.Meaning s w τ e t a x lets →
+      ∃ P, O.atom leaf ρ t = some P ∧ ((p x).Holds s w τ e t lets ↔ P))
+    (complete : ∀ P, O.atom leaf ρ t = some P → ∃ x, Value.Meaning s w τ e t a x lets) :
+    FormulaObservation s w τ e t σ O ρ (.atom leaf) (a.predicate p) lets := by
   apply FormulaObservation.atom (Value.use_built a _ ha (fun _ => .truth)) (Value.use_built a p ha hp)
-  · change a.defined.Holds s w τ e t ↔ _
+  · change a.defined.Holds s w τ e t lets ↔ _
     rw [Value.defined_meaning a ha, Option.isSome_iff_exists]
     constructor
     · rintro ⟨x, hx⟩

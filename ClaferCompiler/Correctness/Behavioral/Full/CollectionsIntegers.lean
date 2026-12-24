@@ -21,7 +21,7 @@ theorem integerCandidates_member (r : IR.Expr.Interval) (z : Int) :
     omega
 
 namespace CollectionObservation
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 def conversionBody (range : IR.Expr.Interval) (n : Integer) : Value Rel :=
   ⟨(integerCandidates range).map fun z => (.compare .eq n (.literal z), .integer z)⟩
@@ -34,16 +34,16 @@ theorem conversionBody_built (range : IR.Expr.Interval) (n : Integer) :
   exact .compare _ _ _
 
 theorem conversionBody_meaning (range : IR.Expr.Interval) (n : Integer) (value : Int)
-    (he : n.eval s w τ e t = some value) :
-    Full.Value.Meaning s w τ e t (conversionBody range n) r ↔
+    (he : n.eval s w τ e t lets = some value) :
+    Full.Value.Meaning s w τ e t (conversionBody range n) r lets ↔
       range.Contains value ∧ Backend.Alloy.fitsInt w value = true ∧ r = .integer value := by
   change (∃ g, (g, r) ∈ (integerCandidates range).map
-    (fun z => (Formula.compare .eq n (.literal z), Rel.integer z)) ∧ g.Holds s w τ e t) ↔ _
+    (fun z => (Formula.compare .eq n (.literal z), Rel.integer z)) ∧ g.Holds s w τ e t lets) ↔ _
   constructor
   · rintro ⟨g, hg, holds⟩
     obtain ⟨z, hz, eq⟩ := List.mem_map.mp hg
     cases eq
-    change ∃ x y, n.eval s w τ e t = some x ∧ Backend.Alloy.boundedInt w z = some y ∧
+    change ∃ x y, n.eval s w τ e t lets = some x ∧ Backend.Alloy.boundedInt w z = some y ∧
       Backend.Alloy.Comparison.eq.holds x y = true at holds
     obtain ⟨x, y, hx, hy, equal⟩ := holds
     have xv := Option.some.inj (hx.symm.trans he)
@@ -58,19 +58,19 @@ theorem conversionBody_meaning (range : IR.Expr.Interval) (n : Integer) (value :
   · rintro ⟨bounds, fits, rfl⟩
     refine ⟨.compare .eq n (.literal value),
       List.mem_map.mpr ⟨value, (integerCandidates_member _ _).mpr bounds, rfl⟩, ?_⟩
-    change ∃ x y, n.eval s w τ e t = some x ∧ Backend.Alloy.boundedInt w value = some y ∧
+    change ∃ x y, n.eval s w τ e t lets = some x ∧ Backend.Alloy.boundedInt w value = some y ∧
       Backend.Alloy.Comparison.eq.holds x y = true
     exact ⟨value, value, he, (Backend.Alloy.boundedInt_some_iff _ _).mpr fits, by simp [Backend.Alloy.Comparison.holds]⟩
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem integer (labels : Fin o ↪ Nat)
     {source : Option Int} {a : Value Integer}
-    (ha : IntegerObservation s w τ e t source a)
+    (ha : IntegerObservation s w τ e t source a lets)
     (range : IR.Expr.Interval)
     (bounds : ∀ z, source = some z → range.Contains z ∧ Backend.Alloy.fitsInt w z = true) :
     CollectionObservation s w τ e t (completionAtom labels) (source.map fun z => {Sum.inr z})
-      (integerCollection range a) := by
-  change CollectionObservation s w τ e t _ _ (a.bind (conversionBody range))
+      (integerCollection range a) lets := by
+  change CollectionObservation s w τ e t _ _ (a.bind (conversionBody range)) lets
   refine ⟨Full.Value.bind_built a _ ha.built (conversionBody_built range), ?_, ?_⟩
   · intro r hr
     obtain ⟨n, hn, hr⟩ := (Full.Value.bind_meaning a _ ha.built (conversionBody_built range)).mp hr

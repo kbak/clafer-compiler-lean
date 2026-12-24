@@ -9,15 +9,15 @@ open Backend.Alloy.Temporal
 attribute [local instance] Classical.propDecidable
 
 namespace Value
-variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
 
 theorem conditional_meaning (a b : Backend.Alloy.Behavioral.Full.Value β)
     (ha : Built a) (hb : Built b) (hc : Partial.Built c) :
-    Meaning s w τ e t (Backend.Alloy.Behavioral.Full.Value.conditional c a b) z ↔
-      ∃ x y, Meaning s w τ e t a x ∧ Meaning s w τ e t b y ∧
-        c.defined.Holds s w τ e t ∧
-        ((c.truth.raw.Holds s w τ e t ∧ z = x) ∨ (¬ c.truth.raw.Holds s w τ e t ∧ z = y)) := by
-  change Meaning s w τ e t ((a.pair b).bind (fun p => conditionalChoices c p.1 p.2)) z ↔ _
+    Meaning s w τ e t (Backend.Alloy.Behavioral.Full.Value.conditional c a b) z lets ↔
+      ∃ x y, Meaning s w τ e t a x lets ∧ Meaning s w τ e t b y lets ∧
+        c.defined.Holds s w τ e t lets ∧
+        ((c.truth.raw.Holds s w τ e t lets ∧ z = x) ∨ (¬ c.truth.raw.Holds s w τ e t lets ∧ z = y)) := by
+  change Meaning s w τ e t ((a.pair b).bind (fun p => conditionalChoices c p.1 p.2)) z lets ↔ _
   rw [bind_meaning _ _ (pair_built a b ha hb)
     (fun p => conditionalChoices_built hc.defined hc.truth.raw p.1 p.2)]
   simp only [Prod.exists, pair_meaning a b ha hb, conditionalChoices_meaning hc.defined hc.truth.raw]
@@ -27,18 +27,18 @@ theorem conditional_meaning (a b : Backend.Alloy.Behavioral.Full.Value β)
 theorem conditional_observation {α β : Type} (rel : α → β → Prop)
     (left right : Option α) (a b : Backend.Alloy.Behavioral.Full.Value β)
     (ha : Built a) (hb : Built b) (hc : Partial.Built c) (defined raw : Prop)
-    (hd : c.defined.Holds s w τ e t ↔ defined)
-    (hr : defined → (c.truth.raw.Holds s w τ e t ↔ raw))
-    (leftSound : ∀ x, Meaning s w τ e t a x → ∃ i, left = some i ∧ rel i x)
-    (rightSound : ∀ y, Meaning s w τ e t b y → ∃ j, right = some j ∧ rel j y)
-    (leftComplete : ∀ i, left = some i → ∃ x, Meaning s w τ e t a x)
-    (rightComplete : ∀ j, right = some j → ∃ y, Meaning s w τ e t b y) :
+    (hd : c.defined.Holds s w τ e t lets ↔ defined)
+    (hr : defined → (c.truth.raw.Holds s w τ e t lets ↔ raw))
+    (leftSound : ∀ x, Meaning s w τ e t a x lets → ∃ i, left = some i ∧ rel i x)
+    (rightSound : ∀ y, Meaning s w τ e t b y lets → ∃ j, right = some j ∧ rel j y)
+    (leftComplete : ∀ i, left = some i → ∃ x, Meaning s w τ e t a x lets)
+    (rightComplete : ∀ j, right = some j → ∃ y, Meaning s w τ e t b y lets) :
     let source := IR.BehavioralArithmetic.conditional
       (if defined then some (decide raw) else none) left right
-    (∀ z, Meaning s w τ e t (Backend.Alloy.Behavioral.Full.Value.conditional c a b) z →
+    (∀ z, Meaning s w τ e t (Backend.Alloy.Behavioral.Full.Value.conditional c a b) z lets →
       ∃ i, source = some i ∧ rel i z) ∧
     (∀ i, source = some i → ∃ z,
-      Meaning s w τ e t (Backend.Alloy.Behavioral.Full.Value.conditional c a b) z) := by
+      Meaning s w τ e t (Backend.Alloy.Behavioral.Full.Value.conditional c a b) z lets) := by
   classical
   dsimp only
   constructor
@@ -71,7 +71,7 @@ theorem conditional_observation {α β : Type} (rel : α → β → Prop)
 end Value
 
 namespace CollectionObservation
-variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
   {σ : Clafer.Behavioral.Trace (Fin k) U} {ρ : Clafer.Behavioral.Environment U n}
   {c : SemanticsBridge.Behavioral.Expression.Meaning U n}
   {ct : Backend.Alloy.Behavioral.Partial.Translation}
@@ -79,14 +79,14 @@ variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : N
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem conditional (hc : FormulaObservation s w τ e t σ
-    SemanticsBridge.Behavioral.Expression.observation ρ c ct)
-    (ha : CollectionObservation s w τ e t f left a)
-    (hb : CollectionObservation s w τ e t f right b) :
+    SemanticsBridge.Behavioral.Expression.observation ρ c ct lets)
+    (ha : CollectionObservation s w τ e t f left a lets)
+    (hb : CollectionObservation s w τ e t f right b lets) :
     CollectionObservation s w τ e t f
       (IR.BehavioralArithmetic.conditional (SemanticsBridge.Behavioral.Expression.condition σ c ρ t) left right)
-      (Backend.Alloy.Behavioral.Full.Value.conditional ct a b) := by
+      (Backend.Alloy.Behavioral.Full.Value.conditional ct a b) lets := by
   have h := Value.conditional_observation
-    (fun S r => r.Term ∧ Mixed.Unary f S (r.eval s w τ e t)) left right a b ha.built hb.built hc.built
+    (fun S r => r.Term ∧ Mixed.Unary f S (r.eval s w τ e t lets)) left right a b ha.built hb.built hc.built
     _ _ hc.defined hc.raw
     (fun x hx => by obtain ⟨S, hs, ht, hr⟩ := ha.sound x hx; exact ⟨S, hs, ht, hr⟩)
     (fun x hx => by obtain ⟨S, hs, ht, hr⟩ := hb.sound x hx; exact ⟨S, hs, ht, hr⟩)
@@ -96,7 +96,7 @@ theorem conditional (hc : FormulaObservation s w τ e t σ
 end CollectionObservation
 
 namespace IntegerObservation
-variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat}
+variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : Nat} {lets : LetEnv}
   {σ : Clafer.Behavioral.Trace (Fin k) U} {ρ : Clafer.Behavioral.Environment U n}
   {c : SemanticsBridge.Behavioral.Expression.Meaning U n}
   {ct : Backend.Alloy.Behavioral.Partial.Translation}
@@ -104,14 +104,14 @@ variable {U : Type} {s : Schema} {w : Nat} {τ : Trace} {e : Environment} {t : N
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem conditional (hc : FormulaObservation s w τ e t σ
-    SemanticsBridge.Behavioral.Expression.observation ρ c ct)
-    (ha : IntegerObservation s w τ e t left a)
-    (hb : IntegerObservation s w τ e t right b) :
+    SemanticsBridge.Behavioral.Expression.observation ρ c ct lets)
+    (ha : IntegerObservation s w τ e t left a lets)
+    (hb : IntegerObservation s w τ e t right b lets) :
     IntegerObservation s w τ e t
       (IR.BehavioralArithmetic.conditional (SemanticsBridge.Behavioral.Expression.condition σ c ρ t) left right)
-      (Backend.Alloy.Behavioral.Full.Value.conditional ct a b) := by
+      (Backend.Alloy.Behavioral.Full.Value.conditional ct a b) lets := by
   have h := Value.conditional_observation
-    (fun z r => Arithmetic.Term r ∧ r.eval s w τ e t = some z) left right a b ha.built hb.built hc.built
+    (fun z r => Arithmetic.Term r ∧ r.eval s w τ e t lets = some z) left right a b ha.built hb.built hc.built
     _ _ hc.defined hc.raw
     (fun x hx => by obtain ⟨z, hz, ht, he⟩ := ha.sound x hx; exact ⟨z, hz, ht, he⟩)
     (fun x hx => by obtain ⟨z, hz, ht, he⟩ := hb.sound x hx; exact ⟨z, hz, ht, he⟩)

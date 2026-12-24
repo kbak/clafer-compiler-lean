@@ -18,9 +18,9 @@ theorem union_term (rs : List Rel) (terms : ∀ r ∈ rs, r.Term)
 
 theorem union_rows (rs : List Rel) (terms : ∀ r ∈ rs, r.Term)
     (initial : Rel) (hi : initial.Term) (s : Schema) (w : Nat) (τ : Trace)
-    (e : Environment) (t : Nat) (row : List Atom) :
-    row ∈ (rs.foldl Rel.union initial).eval s w τ e t ↔
-      row ∈ initial.eval s w τ e t ∨ ∃ r ∈ rs, row ∈ r.eval s w τ e t := by
+    (e : Environment) (t : Nat) (row : List Atom) {lets : LetEnv} :
+    row ∈ (rs.foldl Rel.union initial).eval s w τ e t lets ↔
+      row ∈ initial.eval s w τ e t lets ∨ ∃ r ∈ rs, row ∈ r.eval s w τ e t lets := by
   induction rs generalizing initial with
   | nil => simp
   | cons r rs ih =>

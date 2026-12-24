@@ -430,19 +430,19 @@ theorem lowerStep_formula (c : Expressions.Context n) (a : IR.Behavioral.Express
       (fun _ hd => pure (partial_exclusiveOr ha hd)))
   | ite cond a d => exact bind (ih.formula c cond) (fun _ hc => bind (ih.formula c a)
       (fun _ ha => bind (ih.formula c d) (fun _ hd => pure (partial_conditional hc ha hd))))
-  | next a => exact bind (ih.formula c a) (fun _ h => pure (partial_next parent h))
-  | eventually a => exact bind (ih.formula c a) (fun _ h => pure (partial_eventually parent h))
-  | always a => exact bind (ih.formula c a) (fun _ h => pure (partial_always parent h))
-  | strongUntil a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d)
+  | next a => exact bind (ih.formula _ a) (fun _ h => pure (partial_next parent h))
+  | eventually a => exact bind (ih.formula _ a) (fun _ h => pure (partial_eventually parent h))
+  | always a => exact bind (ih.formula _ a) (fun _ h => pure (partial_always parent h))
+  | strongUntil a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d)
       (fun _ hd => pure (partial_strongUntil parent ha hd)))
-  | weakUntil a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d)
+  | weakUntil a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d)
       (fun _ hd => pure (partial_weakUntil parent ha hd)))
-  | previous a => exact bind (ih.formula c a) (fun _ h => pure (partial_previous parent h))
-  | weakPrevious a => exact bind (ih.formula c a) (fun _ h => pure (partial_weakPrevious parent h))
-  | once a => exact bind (ih.formula c a) (fun _ h => pure (partial_once parent h))
-  | historically a => exact bind (ih.formula c a) (fun _ h => pure (partial_historically parent h))
-  | since a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d) (fun _ hd => pure (partial_since parent ha hd)))
-  | triggered a d => exact bind (ih.formula c a) (fun _ ha => bind (ih.formula c d) (fun _ hd => pure (partial_triggered parent ha hd)))
+  | previous a => exact bind (ih.formula _ a) (fun _ h => pure (partial_previous parent h))
+  | weakPrevious a => exact bind (ih.formula _ a) (fun _ h => pure (partial_weakPrevious parent h))
+  | once a => exact bind (ih.formula _ a) (fun _ h => pure (partial_once parent h))
+  | historically a => exact bind (ih.formula _ a) (fun _ h => pure (partial_historically parent h))
+  | since a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d) (fun _ hd => pure (partial_since parent ha hd)))
+  | triggered a d => exact bind (ih.formula _ a) (fun _ ha => bind (ih.formula _ d) (fun _ hd => pure (partial_triggered parent ha hd)))
   | initially a => exact bind (ih.formula c a) (fun _ h => pure (partial_initially present h))
   | «finally» a => exact bind (ih.formula c a) (fun _ h => pure (partial_finally present h))
   | quant q domain body =>
@@ -458,12 +458,17 @@ theorem lowerStep_formula (c : Expressions.Context n) (a : IR.Behavioral.Express
     apply bind_any (Q := PartialPure)
     intro estimate
     apply bind (Q := PartialPure) (ih.collection c domain)
-    intro domain hd
+    intro domainVal hd
     apply partialMapM _ _ hd
     intro relation
-    apply partialMapM _ _ (ValuePure.capture _ _ _)
-    intro frozen
-    exact ih.formula _ body
+    split
+    · exact bind (ih.formula _ body) (fun b hb => pure (partial_letBind relation hb))
+    · split
+      · exact bind (ih.formula _ body) (fun b hb => pure (partial_letBind relation hb))
+      · split_ifs
+        all_goals first
+          | exact bind (ih.formula _ body) (fun b hb => pure (partial_singletonCapture relation hb))
+          | (apply partialMapM _ _ (ValuePure.capture _ _ _); intro frozen; exact ih.formula _ body)
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 theorem lowerStep : PassPure (Expressions.lowerStep v b fuel next) :=
