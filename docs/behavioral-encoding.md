@@ -155,26 +155,43 @@ the entire trace.
 
 `Backend.Alloy.Behavioral.Full.StaticFinality` specializes the full schema and
 modifier lowering for statically immutable declarations without altering the
-signature or field layout. `staticChainTable` / `staticChain` computes a
-memoized bounded least fixed point corresponding to upstream
+signature or field layout. `minInitLiveTable` / `minInitLive` computes a
+conservative bounded lower bound on distinct live instances at `t = 0` from the
+synthetic root, mandatory or effectively `initial` children (disjoint across
+distinct parents under fixed-parent semantics), and sums over direct subtypes
+(disjoint under acyclic single inheritance), clamped at `maxScope + 1` when
+finite scope caps are supplied. `Full.scopeCaps` (defined in `Compile.lean`) maps each non-primitive
+declaration to `min b.objects (declaredScope v b d).size` (and `none` for the
+infinite integer declaration). `staticChainTable` / `staticChain` computes a
+memoized bounded least fixed point generalizing upstream
 `Clafer.Behavioral.CapacityBounds.StaticFinalChain`:
-the synthetic root, effectively `final` children of statically final parents,
-and abstract declarations whose concrete subtypes are all statically final.
-When every concrete non-primitive declaration lies in a static chain
+the synthetic root, effectively `final` children of statically live parents,
+pigeonhole-saturated mandatory children (`card.low ≥ 1`, `minInitLive parent ≥ 1`,
+and `scopeCap d ≤ minInitLive parent * card.low`) of statically live parents,
+and abstract declarations whose concrete subtypes are all statically live.
+When every concrete non-primitive declaration lies in a statically live chain
 (`allStatic`), `schemaFor` emits the live-membership field non-`var`; in mixed
 models with concrete non-root static declarations, `staticLivenessFacts` emits
 one quantifier-free invariant `always ((staticPool & live) = (staticPool & live'))`
 over the flat union of their concrete direct pools (`staticPool`).
-Non-primitive object reference fields whose head pool is statically final and
+Non-primitive object reference fields whose head pool is statically live and
 effectively `final` or `finalref` (`staticRefField`) are emitted non-`var` in
-`schemaFor`. `compiledObligations` omits heads-stability `letSet` expansions
-for `staticChain` declarations and reference-stability expansions when a
-declaration has no reference owner or its owner's field is non-`var`.
-`initial`, `finaltarget`, dynamic `final` children under non-static parents,
-integer-target scalar references (which share the mutable scalar field), and
-explicit core erasure (`IR.Behavioral.ModifierLowering.lower`) remain
-unchanged. `Driver.BehavioralSourceTrace.decode` validates trace metadata
-against `schemaFor`.
+`schemaFor`. Statically live declarations carrying effective `final` or
+`finalref` whose reference owner targets integers (`staticIntRefDecl`) retain
+the shared mutable scalar field in `schemaFor` and instead emit one
+quantifier-free invariant `staticIntRefFacts` fixing scalar values on the live
+heads of their concrete direct pools (`staticIntRefPool & live`), leaving
+hidden scalar values on never-live occurrences unconstrained.
+`compiledObligations` omits heads-stability `letSet` expansions for
+`staticChain` declarations and reference-stability expansions when a
+declaration has no reference owner, its object-reference owner field is
+non-`var`, or it is covered by `staticIntRefFacts`.
+`initial`, `finaltarget`, dynamic `final`/`finalref` declarations under
+non-static parents, unsaturated mandatory children, and explicit core erasure
+(`IR.Behavioral.ModifierLowering.lower`) remain unchanged.
+`Driver.BehavioralSourceTrace.decode` validates trace metadata against
+`schemaFor` (accepting optional `Bounds` to reconstruct scope-derived static
+finality).
 
 Primitive integers have the source carrier `Int`, with the full mathematical
 integer extent at every time. A finite target observes bounded integer literals,
@@ -264,13 +281,19 @@ connects fuel-bounded occurrence checking to `VarsOk*`,
 `Ranges.CollectionBound.lower` establishes `minBudget` lower bounds, and
 `FormulaObservation.letBind` / `FormulaObservation.singletonCapture` connect
 the emitted native Alloy `let` and single-quantifier capture (including
-`knownTrue` definedness elision) to the source `Formula.letSet` semantics. `staticChain_sound` connects the executable
-fixed point to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`;
-`compiled_modifiers_sound`, `compiled_modifiers_complete`,
-`encode_declarations_schemaFor` and `staticLivenessFacts_complete` (using
-upstream `staticFinalChain_always_live`) prove that omitting redundant lowered
-`final`/`finalref` obligations and marking statically immutable fields non-`var`
-preserves both full soundness and bounded completeness. `modifiers_source`
+`knownTrue` definedness elision) to the source `Formula.letSet` semantics.
+`staticChain_sound` connects the unbounded fixed point to upstream
+`Clafer.Behavioral.CapacityBounds.StaticFinalChain`; `sourceBoundsFits_withinScope`,
+`minInitLive_sound` (using upstream `CapacityBounds.exists_initial_parents_of_parent_set`),
+`pigeonhole_saturated_always_live` (using `CapacityBounds` per-parent disjointness
+and lower-multiplicity bounds), and `staticChain_always_live` prove trace-wide
+permanence for both `final` chains and pigeonhole-saturated mandatory children
+under `SourceBoundsFits`. `compiled_modifiers_sound`, `compiled_modifiers_complete`,
+`encode_declarations_schemaFor`, `staticLivenessFacts_complete`, and
+`staticIntRefFacts_complete` prove that omitting redundant lowered
+`final`/`finalref` obligations, marking statically immutable fields non-`var`,
+and enforcing static integer-target reference stability on `staticIntRefPool & live`
+preserve both full soundness and bounded completeness. `modifiers_source`
 retains the unoptimized contract for explicit core erasure.
 `command_source` distinguishes classical failure of the whole asserted property
 (or batch conjunction for `checkAll`) from strict source negation.

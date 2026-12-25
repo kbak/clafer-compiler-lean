@@ -132,12 +132,14 @@ theorem compiled_sound (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
     compiled_observations r b fuel c success p primitive target sat
   have states := out.states target sat
   have constraintCommand := compiled_constraints_command r b fuel c success p primitive target sat decoded.2.2 rep valid
-  have shape := (validateBounds_properties _ _ out.bounds).1
+  obtain ⟨shape, positive, small⟩ := validateBounds_properties _ _ out.bounds
   have generated := sat
   rw [out.module_eq] at generated
-  have modifiers := rep.compiled_modifiers_sound b fuel p primitive capacity shape model states valid
-    r.model.modifiers (fun x => (rep.ordinary_concrete b.bitwidth (out.identity target sat) x).2)
-    (out.declarations target sat) (out.livenessFacts target sat)
+  have modifiers := rep.compiled_modifiers_sound b fuel p primitive positive small capacity shape model states valid
+    r.model.modifiers (scopeCaps r.model.structural b)
+    (fun x => (rep.ordinary_concrete b.bitwidth (out.identity target sat) x).2)
+    (out.declarations target sat) (out.livenessFacts target sat) (out.intRefFacts target sat)
+    (fun t => rep.values_fit b.bitwidth t (out.fields target sat t))
     out.primitive_modifiers out.modifiers out.modifiers_lowered
     (fun f member => (generated.2.2.2.2.1 f (by
       simp only [generatedModule, List.mem_append]; exact Or.inr member)).2)
@@ -163,13 +165,15 @@ theorem compiled_complete_of_defined (r : Request k) (b : Bounds) (fuel : Nat) (
   obtain ⟨rep, model⟩ := encoded_modelRows r.model.structural b p primitive shape source fit valid
   obtain ⟨_, _, _, states, _⟩ := encode_structural_complete r.model.structural p primitive shape source
     b.bitwidth b.objects fit.structural valid
+  let caps := scopeCaps r.model.structural b
+  have hscope := sourceBoundsFits_withinScope r.model.structural p primitive source b fit.scopes
   have modifiers := rep.compiled_modifiers_complete b fuel p primitive fit.structural.capacity shape model states valid
-    r.model.modifiers out.primitive_modifiers out.modifiers out.modifiers_lowered sourceModifiers
+    r.model.modifiers caps out.primitive_modifiers out.modifiers out.modifiers_lowered sourceModifiers
   obtain ⟨constraints, command⟩ := encoded_constraints_command r b fuel c out p primitive source fit satisfies
   obtain ⟨declarations, scopes, fields, structuralFacts⟩ := encode_full_structure r.model.structural p primitive
     shape source b fit.structural fit.scopes valid
-  have staticDecls := encode_declarations_schemaFor r.model.structural r.model.modifiers p source
-    declarations fit.structural.ordinary valid sourceModifiers
+  have staticDecls := encode_declarations_schemaFor r.model.structural r.model.modifiers caps p source
+    declarations fit.structural.ordinary valid sourceModifiers hscope
   unfold Lasso.Satisfies
   rw [out.module_eq]
   refine ⟨encode_fits fit out.kind out.body, ?_⟩
@@ -177,14 +181,20 @@ theorem compiled_complete_of_defined (r : Request k) (b : Bounds) (fuel : Nat) (
   · rw [← out.module_eq]; exact c.module.typed
   · rw [← out.module_eq]; exact c.module.bounded
   · intro f member
-    change f ∈ (((_ ++ staticLivenessFacts r.model.structural r.model.modifiers) ++ out.constraints) ++ out.modifiers) at member
+    change f ∈ ((((_ ++ staticLivenessFacts r.model.structural r.model.modifiers caps) ++
+      staticIntRefFacts r.model.structural r.model.modifiers caps) ++ out.constraints) ++ out.modifiers) at member
     rcases List.mem_append.mp member with member | member
     · rcases List.mem_append.mp member with member | member
       · rcases List.mem_append.mp member with member | member
-        · have holds := structuralFacts f member
-          exact ⟨structuralFacts_defined_of_holds r.model.structural b f member holds, holds⟩
-        · exact ⟨staticLivenessFacts_defined r.model.structural r.model.modifiers _ _ _ _ _ f member,
-            rep.staticLivenessFacts_complete r.model.modifiers p b.bitwidth valid sourceModifiers f member⟩
+        · rcases List.mem_append.mp member with member | member
+          · have holds := structuralFacts f member
+            exact ⟨structuralFacts_defined_of_holds r.model.structural b f member holds, holds⟩
+          · exact ⟨staticLivenessFacts_defined r.model.structural r.model.modifiers caps _ _ _ _ _ f member,
+              rep.staticLivenessFacts_complete r.model.modifiers caps p b.bitwidth valid sourceModifiers hscope f member⟩
+        · exact ⟨staticIntRefFacts_defined r.model.structural r.model.modifiers caps _ _ _ _ _ f member,
+            rep.staticIntRefFacts_complete r.model.modifiers caps p primitive b.bitwidth
+              fit.structural.widthPositive fit.structural.widthSmall fit.structural.scalars
+              valid sourceModifiers hscope f member⟩
       · exact ⟨defined f (List.mem_append_left _ member), constraints f member⟩
     · exact ⟨defined f (List.mem_append_right _ member), modifiers f member⟩
 
@@ -378,11 +388,11 @@ theorem compiled_checkAll_of_single (m : Model k) (indices : List (Fin m.asserti
       · rw [← outB.module_eq]; exact cBatch.module.bounded
       · simpa only [generatedModule, hConstraints, hModifiers] using hSat.2.2.2.2.1
       · exact outB.command_defined target.unfold [] 0
-      · have hNotSingle : ¬ singleBody.Holds (schemaFor m.structural m.modifiers) b.bitwidth target.unfold [] 0 := by
+      · have hNotSingle : ¬ singleBody.Holds (schemaFor m.structural m.modifiers (scopeCaps m.structural b)) b.bitwidth target.unfold [] 0 := by
           simpa only [generatedModule, ← hSingleKind, ← hSingleBodyEq] using hSat.2.2.2.2.2.2.1
         change (match outB.kind with
-          | .run => outB.body.Holds (schemaFor m.structural m.modifiers) b.bitwidth target.unfold [] 0
-          | .check => ¬ outB.body.Holds (schemaFor m.structural m.modifiers) b.bitwidth target.unfold [] 0)
+          | .run => outB.body.Holds (schemaFor m.structural m.modifiers (scopeCaps m.structural b)) b.bitwidth target.unfold [] 0
+          | .check => ¬ outB.body.Holds (schemaFor m.structural m.modifiers (scopeCaps m.structural b)) b.bitwidth target.unfold [] 0)
         rw [← hBatchKind, ← hBatchBodyEq]
         intro hAll
         exact hNotSingle ((all_list_holds formulas built).mp hAll singleBody hMemSingle)

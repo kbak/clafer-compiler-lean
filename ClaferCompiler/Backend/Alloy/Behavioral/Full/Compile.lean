@@ -28,6 +28,12 @@ def declaredScope (v : IR.BehavioralStructural.Validated k) (b : Bounds) (d : Fi
   ((b.declarations.find? fun row => row.1 == (v.core.structural.get d).id).map Prod.snd).getD
     ⟨if d == v.core.structural.root then 1 else b.objects, false⟩
 
+/-- Per-declaration trace-wide upper capacity bounds derived from `b`,
+matching upstream `WithinScope` (`none` for the infinite integer declaration). -/
+def scopeCaps (v : IR.BehavioralStructural.Validated k) (b : Bounds) : Vector (Option Nat) k :=
+  Vector.ofFn fun d =>
+    if integerDeclaration v d then none else some (min b.objects (declaredScope v b d).size)
+
 def directScope (v : IR.BehavioralStructural.Validated k) (b : Bounds) (d : Fin k) : Scope :=
   if integerDeclaration v d || v.core.authoredAbstract[d] then ⟨0, false⟩ else
     ⟨(v.analysis.ancestors[d].map fun a => (declaredScope v b a).size).foldl min b.objects, false⟩
@@ -140,8 +146,9 @@ def compile (r : Request k) (b : Bounds) (fuel : Nat) : Except IR.Structural.Dia
   let v := r.model.structural
   validateBounds v b
   validateModifiers v r.model.modifiers
+  let caps := scopeCaps v b
   let constraints ← r.model.constraints.mapM (constraint v b fuel)
-  let modifiers ← (compiledObligations v r.model.modifiers).mapM
+  let modifiers ← (compiledObligations v r.model.modifiers caps).mapM
       fun (where_, body) => attached v b fuel (placement v where_) body
   let (kind, body) ← match r.command with
     | .check i => do pure (.check, ← constraint v b fuel r.model.assertions[i])
@@ -149,10 +156,11 @@ def compile (r : Request k) (b : Bounds) (fuel : Nat) : Except IR.Structural.Dia
       pure (.check, Expressions.all (← (indices.map (r.model.assertions[·])).mapM (constraint v b fuel)))
     | .run scenario => do pure (.run, Expressions.all (← scenario.mapM (constraint v b fuel)))
   let raw : Temporal.Module := {
-    schema := schemaFor v r.model.modifiers
+    schema := schemaFor v r.model.modifiers caps
     facts := identityFacts v ++ boundFacts v b ++
       (stateFacts v ++ [reachabilityFact v b.objects]).map (.unary .always) ++
-      staticLivenessFacts v r.model.modifiers ++ constraints ++ modifiers
+      staticLivenessFacts v r.model.modifiers caps ++
+      staticIntRefFacts v r.model.modifiers caps ++ constraints ++ modifiers
     command := ⟨kind, body, scopes v b, b.bitwidth, b.minSteps, b.maxSteps⟩ }
   match Temporal.check raw with
   | .error .unsupportedBounds => throw (error "behavioral.target-bounds")

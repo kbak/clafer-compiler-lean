@@ -233,7 +233,10 @@ bindings (re-evaluation across `after`, non-freezing mutation, interleaved
 `exists_`/`let_`, nested shadowing, cardinality and mutable field images),
 strong/weak until,
 release, past endpoints, birth/history across a loop, nonzero-prefix lassos,
-identity replacement at capacities one/two, mutable `univ`/`iden`, and integers.
+identity replacement at capacities one/two, mutable `univ`/`iden`, static and
+pigeonhole-saturated finality (including quantifier-free scalar stability for
+statically live `final`/`finalref` integer-target references and negative slack
+or optional boundaries), and integers.
 Constructor coverage exercises every relation/integer/formula constructor with
 native checked reconstruction, deterministic bytes, hostile source labels and
 exact map slices. Malformed instruction lists and parser mutations, bad captures,

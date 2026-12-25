@@ -10,10 +10,14 @@ open Lean Decode Backend.Alloy
 
 -- [impl->req~compiler-behavioral-integration~1]
 def decode (v : IR.BehavioralStructural.Validated k) (file text : String)
-    (modifiers : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k := Vector.replicate k []) :
+    (modifiers : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k := Vector.replicate k [])
+    (bounds : Option Behavioral.Full.Bounds := none) :
     Except Diagnostic (Σ o steps, Behavioral.Full.ObservedLasso k o steps) := do
   let n ← parse file text
-  let t ← BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers) n
+  let caps := match bounds with
+    | some b => Behavioral.Full.scopeCaps v b
+    | none => Vector.replicate k none
+  let t ← BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers caps) n
   Behavioral.Full.decode v t |>.mapError fun _ =>
     BehavioralTrace.badTrace n "malformed scalar trace or changing static identities"
 
