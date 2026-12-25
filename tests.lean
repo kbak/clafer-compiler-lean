@@ -14,5 +14,7 @@ public import ClaferCompiler.SemanticsBridge.Behavioral.Properties
 
 public import tests.BehavioralElaborationNative
 public import tests.TemporalComparisonNative
+public import tests.BehavioralSymmetry
+public import tests.BehavioralSymmetryNative
 
 public section

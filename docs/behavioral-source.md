@@ -77,11 +77,17 @@ resolved `compile-behavioral-ir` retain their existing protocols. For example:
 
 ```sh
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output model.als
+clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output model-sym.als --symmetry-breaking
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output check.als --assertion 0
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output run.als --scenario scenario.cfr --owner 1
 ```
 
-The default command searches for a model. `--assertion N` selects a zero-based
+The default command searches for a model without symmetry-breaking slot
+subsignatures, preserving existing `.als` outputs byte-for-byte. Passing the
+opt-in `--symmetry-breaking` flag switches `compile-behavioral-source` from
+`Full.compile` to `Full.compileWithSymmetryBreaking`, emitting verified static
+per-parent `lone sig` slices (Mechanism 1) and pure-future `releases`
+first-appearance sibling-slot ordering (Mechanism 2). `--assertion N` selects a zero-based
 assertion and emits a counterexample search: an undefined or false property at
 any applicable live context violates the universal assertion. `--scenario FILE`
 adds constraints to the model; `--owner ID` selects their declaration context,

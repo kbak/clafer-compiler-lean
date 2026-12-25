@@ -1,6 +1,6 @@
 {
   "schema": "clafer-oracle-profile/1",
-  "semantics_commit": "4ea46577405174d39d3f20e39b4500c78484cd2c",
+  "semantics_commit": "cbed31595d4ae741a5f1ba57172ec4a1c2d7fe6e",
   "haskell_commit": "dbc06d37ef23eb9186d1016e3bf678858621e92d",
   "haskell_version": "0.5.8",
   "stack": "3.11.1",

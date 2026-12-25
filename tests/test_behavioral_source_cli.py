@@ -350,3 +350,53 @@ class BehavioralSourceCLITests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (2, b''))
         self.assertEqual(json.loads(result.stderr)['code'], 'behavioral.unknown-name')
         self.assertNotIn(b'clafer-warning', result.stderr)
+
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_symmetry_breaking_flag_and_default_preservation(self):
+        source = (
+            'abstract final Lane\n'
+            '  final f ?\n'
+            '  b ?\n'
+            'final L0 : Lane\n'
+            'final L1 : Lane\n'
+            'assert [G (one L0)]\n'
+        )
+        b = bounds(6, objects=8, steps=3)
+        b['declarations'] = [
+            dict(id=0, size=1, exact=True),
+            dict(id=1, size=2, exact=False),
+            dict(id=2, size=2, exact=False),
+            dict(id=3, size=3, exact=False),
+            dict(id=4, size=1, exact=False),
+            dict(id=5, size=1, exact=False),
+        ]
+        base = self.compile(source=source, b=b)
+        self.assertEqual((base.returncode, base.stderr), (0, b''))
+        self.assertNotIn(b'lone sig', base.stdout)
+        self.assertNotIn(b'releases', base.stdout)
+        sym = self.compile(source=source, b=b, extra=['--symmetry-breaking'])
+        self.assertEqual((sym.returncode, sym.stderr), (0, b''))
+        self.assertIn(b'lone sig', sym.stdout)
+        self.assertIn(b'releases', sym.stdout)
+        self.assertEqual(self.compile(source=source, b=b, extra=['--symmetry-breaking']).stdout,
+                         sym.stdout)
+        # JSON format, --assertion and --scenario compose cleanly with --symmetry-breaking.
+        prod = self.product(source=source, b=b, extra=['--symmetry-breaking'])
+        self.assertEqual(prod['alloy'].encode(), sym.stdout)
+        self.assertEqual((prod['version'], prod['profile']), ('clafer-behavioral-compilation/2', PROFILE))
+        checked = self.product(source=source, b=b, extra=['--symmetry-breaking', '--assertion', '0'])
+        self.assertEqual(checked['command'], {'kind': 'check', 'assertion': 0})
+        self.assertIn('lone sig', checked['alloy'])
+        self.assertIn('releases', checked['alloy'])
+        (self.work / 'scenario.cfr').write_text('[initially some L0.b]\n')
+        scen = self.product(source=source, b=b, extra=['--symmetry-breaking', '--scenario', 'scenario.cfr'])
+        self.assertEqual(scen['command'], {'kind': 'run'})
+        self.assertIn('releases', scen['alloy'])
+        # Duplicate flag and unsupported commands fail with cli.arguments (exit 2).
+        dup = self.compile(source=source, b=b, extra=['--symmetry-breaking', '--symmetry-breaking'])
+        self.assertEqual((dup.returncode, dup.stdout), (2, b''))
+        self.assertEqual(json.loads(dup.stderr)['code'], 'cli.arguments')
+        for command in ['compile-ir', 'compile-source', 'compile-behavioral-ir']:
+            bad = self.call([command, 'model.cfr', '--bounds', 'bounds.json', '--output', '-',
+                             '--symmetry-breaking'])
+            self.assertEqual(bad.returncode, 2)

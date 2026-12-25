@@ -13,7 +13,7 @@ Analyzer correspondence are tested separately.
 
 The [toolchain](../lean-toolchain), [Lake configuration](../lakefile.toml) and
 [manifest](../lake-manifest.json) pin Lean 4.36.0, Clafer Semantics
-`4ea46577405174d39d3f20e39b4500c78484cd2c` and its inherited Mathlib/dependency commits.
+`cbed31595d4ae741a5f1ba57172ec4a1c2d7fe6e` and its inherited Mathlib/dependency commits.
 There is no path dependency, semantic fork or vendored semantic definition.
 Haskell remains the syntax/comparison guide pinned in [sources](sources.md);
 its [comparison profile](oracles.md) is external to the native runtime.

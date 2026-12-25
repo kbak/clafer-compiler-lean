@@ -22,7 +22,7 @@ UPSTREAM = {"Clafer", "FormalCD", "DPGraph", "Mathlib"}
 # Pinned toolchain JSON representation/escaping and parser primitives used by #19.
 # Keep this exact: importing the elaborator or arbitrary Lean modules is not admitted.
 RUNTIME_JSON = {'Lean.Data.Json.Parser', 'Lean.Data.Json.FromToJson.Basic'}
-PIN = "4ea46577405174d39d3f20e39b4500c78484cd2c"
+PIN = "cbed31595d4ae741a5f1ba57172ec4a1c2d7fe6e"
 TOOLCHAIN = "leanprover/lean4:v4.36.0"
 
 def uncomment(source):

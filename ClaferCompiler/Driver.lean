@@ -18,7 +18,7 @@ open Backend.Alloy
 
 def version : String := "clafer-compiler 0.1.0\nprofiles: m1-effective; m2-source (selected static)\n" ++
   "ir: clafer-ir/1; bounds: clafer-bounds/1 (IR), clafer-bounds/2 (source)\n" ++
-  "semantics: 4ea46577405174d39d3f20e39b4500c78484cd2c\n" ++
+  "semantics: cbed31595d4ae741a5f1ba57172ec4a1c2d7fe6e\n" ++
   "haskell-reference: dbc06d37ef23eb9186d1016e3bf678858621e92d\n" ++
   "source-text: selected static; compilation does not run a solver"
   ++ "\nbehavioral: behavioral-core/1; clafer-behavioral-ir/1; clafer-behavioral-bounds/1"
@@ -31,7 +31,7 @@ def usage : String := "usage: clafer-compiler --version | --help\n" ++
   "       clafer-compiler compile-behavioral-ir INPUT --bounds BOUNDS --output OUTPUT\n" ++
   "       clafer-compiler compile-behavioral-source INPUT --bounds BOUNDS --output OUTPUT\n" ++
   "       clafer-compiler compile-behavioral-explicit INPUT --bounds BOUNDS --output OUTPUT\n" ++
-  "         [--assertion N | --scenario FILE [--owner ID]]\n" ++
+  "         [--assertion N | --scenario FILE [--owner ID]] [--symmetry-breaking]\n" ++
   "         [--objects N] [--bitwidth N] [--diagnostics text|json]\n" ++
   "Behavioral compilation accepts --format alloy|json; source/explicit also accept rich|core|rich-json|core-json.\n" ++
   "Use - for stdin/stdout (only one input may use stdin).\n" ++
@@ -55,29 +55,35 @@ structure Options where
   owner : Option Nat := none
   explicit : Bool := false
   explicitFormat : String := "alloy"
+  symmetryBreaking : Bool := false
 
 def argumentError (message : String) : Diagnostic :=
   { code := "cli.arguments", phase := "arguments", message }
 
-def optionPairs (args : List String) : Except Diagnostic (List (String × String)) := do
-  let (pending, pairs) ← args.foldlM (fun (state : Option String × List (String × String)) value =>
-    match state.1 with
-    | none => pure (some value, state.2)
-    | some key => do
-      if !["--bounds", "--output", "--objects", "--bitwidth", "--diagnostics", "--format",
-          "--assertion", "--scenario", "--owner"].contains key then
-        throw (argumentError "unknown option")
-      if state.2.any (fun entry => entry.1 == key) then throw (argumentError "duplicate option")
-      pure (none, (key, value) :: state.2)) (none, [])
+def optionPairs (args : List String) : Except Diagnostic (List (String × String) × Bool) := do
+  let (pending, pairs, sym) ← args.foldlM
+    (fun (state : Option String × List (String × String) × Bool) value =>
+      match state.1 with
+      | none =>
+        if value == "--symmetry-breaking" then
+          if state.2.2 then throw (argumentError "duplicate option")
+          else pure (none, state.2.1, true)
+        else pure (some value, state.2.1, state.2.2)
+      | some key => do
+        if !["--bounds", "--output", "--objects", "--bitwidth", "--diagnostics", "--format",
+            "--assertion", "--scenario", "--owner"].contains key then
+          throw (argumentError "unknown option")
+        if state.2.1.any (fun entry => entry.1 == key) then throw (argumentError "duplicate option")
+        pure (none, (key, value) :: state.2.1, state.2.2)) (none, [], false)
   if pending.isSome then throw (argumentError "missing option value")
-  return pairs.reverse
+  return (pairs.reverse, sym)
 
 def options (args : List String) : Except Diagnostic Options := do
   let command :: input :: rest := args | throw (argumentError usage)
   if !["compile-ir", "compile-source", "compile-behavioral-ir", "compile-behavioral-source", "compile-behavioral-explicit"].contains command then
     throw (argumentError usage)
   if input.isEmpty then throw (argumentError "empty input path")
-  let pairs ← optionPairs rest
+  let (pairs, symmetryBreaking) ← optionPairs rest
   let get := fun key => (pairs.find? (fun entry => entry.1 == key)).map Prod.snd
   let some bounds := get "--bounds" | throw (argumentError "--bounds is required")
   let some output := get "--output" | throw (argumentError "--output is required")
@@ -96,6 +102,8 @@ def options (args : List String) : Except Diagnostic Options := do
         throw (argumentError "rich export requires the model; use core export for a selected query")
     else if command != "compile-behavioral-ir" || !(format == "alloy" || format == "json") then
       throw (argumentError "--format requires behavioral compilation")
+  if symmetryBreaking && command != "compile-behavioral-source" then
+    throw (argumentError "--symmetry-breaking requires compile-behavioral-source")
   if ["--assertion", "--scenario", "--owner"].any (fun key => (get key).isSome) &&
       command != "compile-behavioral-source" then
     throw (argumentError "property/scenario options require compile-behavioral-source")
@@ -113,7 +121,7 @@ def options (args : List String) : Except Diagnostic Options := do
   return ⟨input, bounds, output, ← number "--objects", ← number "--bitwidth",
     command == "compile-source", command == "compile-behavioral-ir", get "--format" == some "json",
     command == "compile-behavioral-source", ← number "--assertion", get "--scenario", ← number "--owner",
-    command == "compile-behavioral-explicit", (get "--format").getD "alloy"⟩
+    command == "compile-behavioral-explicit", (get "--format").getD "alloy", symmetryBreaking⟩
 
 def explicitText (format : String) (j : Lean.Json) : String :=
   (if format.endsWith "-json" then j.compress else j.pretty) ++ "\n"
@@ -151,8 +159,15 @@ def compileExplicit (inputFile input boundsFile boundsText format : String)
 
 /-- Recognize diagnostic pairs only in the option suffix, never path arguments. -/
 def jsonDiagnostics (args : List String) : Bool :=
-  (args.drop 2).zipIdx.any fun (key, i) =>
-    i % 2 == 0 && key == "--diagnostics" && args[i + 3]? == some "json"
+  ((args.drop 2).foldl
+    (fun (state : Option String × Bool) arg =>
+      if state.2 then (none, true)
+      else match state.1 with
+      | some key => (none, key == "--diagnostics" && arg == "json")
+      | none =>
+        if arg == "--symmetry-breaking" then (none, false)
+        else (some arg, false))
+    (none, false)).2
 
 def sourceName (d : Structural.DeclarationMap) : Text.SourceName := {
   displayName := d.name, logicalFile := d.source.map (·.file)
@@ -263,7 +278,7 @@ def run (args : List String) : IO UInt32 := do
           compileExplicit (logicalFile opts.input) input (logicalFile opts.bounds) bounds opts.explicitFormat opts.objects opts.bitwidth
         else if opts.behavioralSource then
           (query.bind fun q => BehavioralSource.compileReport (logicalFile opts.input) input
-            (logicalFile opts.bounds) bounds q opts.objects opts.bitwidth).bind (fun p => do
+            (logicalFile opts.bounds) bounds q opts.objects opts.bitwidth opts.symmetryBreaking).bind (fun p => do
               return (← sourceOutput p.product opts.explicitFormat p.warnings, p.warnings))
         else if opts.behavioral then
           (Behavioral.compileText (logicalFile opts.input) input (logicalFile opts.bounds)
