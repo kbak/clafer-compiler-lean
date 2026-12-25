@@ -79,12 +79,19 @@ resolved `compile-behavioral-ir` retain their existing protocols. For example:
 
 ```sh
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output model.als
+clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output model-sym.als --symmetry-breaking
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output check.als --assertion 0
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output check-all.als --check-all
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output run.als --scenario scenario.cfr --owner 1
 ```
 
-The default command searches for a model. `--assertion N` selects a zero-based
+The default command searches for a model without symmetry-breaking slot
+subsignatures, preserving existing `.als` outputs byte-for-byte. Passing the
+opt-in `--symmetry-breaking` flag switches `compile-behavioral-source` (for
+`alloy` or `json` output formats; rejected for `rich`/`core`/`rich-json`/`core-json`
+and other subcommands) from `Full.compile` to `Full.compileWithSymmetryBreaking`,
+emitting verified static per-parent `lone sig` slices (Mechanism 1) and
+pure-future `releases` first-appearance sibling-slot ordering (Mechanism 2). `--assertion N` selects a zero-based
 assertion and emits a counterexample search: an undefined or false property at
 any applicable live context violates the universal assertion. `--check-all`
 selects every authored assertion in assertion index order
@@ -170,7 +177,9 @@ Static source and resolved-IR commands retain their existing behavior.
 
 `Driver.BehavioralSource.compile` calls the actual parser/elaborator, property
 request selector, full compiler and checked temporal renderer. Its `Product`
-retains the successful `Full.compile` equation. `BehavioralSyntax` exports the
+retains `symmetryBreaking` and `Product.compiled_checked : compileTarget request bounds fuel symmetryBreaking = .ok compiled`
+(selecting `Full.compile` when `false` and `Full.compileWithSymmetryBreaking`
+when `true`). `BehavioralSyntax` exports the
 resolved seven-family expression tree and computes a traversal depth; this is
 inspection output, not a second admitted source language. Modifier expansions
 participate in the same depth calculation. Exhausted source traversal allocation
@@ -184,12 +193,21 @@ adds no unchecked axiom and makes no theorem about filesystem IO, parser grammar
 JSON, native code, the Analyzer parser or SAT4J. Source spans, deterministic text,
 closed protocols and runtime isolation are executable test obligations.
 
-`Driver.BehavioralSourceTrace.decode` reuses the actual Analyzer table parser and
-`Full.decode`. Scalar tuples contain a known ordinary head and a canonical signed
-integer string. Every identity has one scalar slot per frame, including unused
-slots; these are distinct from primitive mathematical integer objects. Duplicate
-or missing scalar heads, unknown fields, altered metadata, changed static parents
-and malformed lasso shapes are rejected. `clafer-behavioral-trace/2` carries fixed
+`Driver.BehavioralSourceTrace.decode` (and `decodeWithSymmetryBreaking`) reuses
+the actual Analyzer table parser and `Full.decode`. By default
+(`symmetryBreaking = false`) it validates against `Full.schemaFor v modifiers`.
+When `symmetryBreaking = true` with `bounds = some b`, it computes
+`plan := Full.symmetryPlan v modifiers b`; for non-empty plans it validates the
+Analyzer trace against `Full.symmetrySchema v modifiers plan` via
+`BehavioralTrace.targetSchema`, projects away the appended `lone sig` slot
+subsignatures with `Full.eraseSymmetrySlots`, and decodes the base lasso via
+`Full.decode` (falling back to `Full.schemaFor` when `plan.isEmpty`, and
+rejecting `symmetryBreaking = true` without explicit bounds). Scalar tuples
+contain a known ordinary head and a canonical signed integer string. Every
+identity has one scalar slot per frame, including unused slots; these are
+distinct from primitive mathematical integer objects. Duplicate or missing
+scalar heads, unknown fields, altered metadata, changed static parents and
+malformed lasso shapes are rejected. `clafer-behavioral-trace/2` carries fixed
 direct types, parents, live rows, declared reference rows and scalar values.
 
 ## Exact comparison and replay

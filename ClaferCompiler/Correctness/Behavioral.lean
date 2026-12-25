@@ -8,6 +8,7 @@ public import ClaferCompiler.Correctness.Behavioral.Full.Collections
 public import ClaferCompiler.Correctness.Behavioral.Full.Expressions
 public import ClaferCompiler.Correctness.Behavioral.Full.FrontendCorrectness
 public import ClaferCompiler.Correctness.Behavioral.Full.AbsentReference
+public import ClaferCompiler.Correctness.Behavioral.Full.SymmetryBreaking
 
 public section
 /-! Behavioral soundness, bounded completeness, global trace representation,

@@ -18,7 +18,7 @@ open Backend.Alloy
 
 def version : String := "clafer-compiler 0.1.0\nprofiles: m1-effective; m2-source (selected static)\n" ++
   "ir: clafer-ir/1; bounds: clafer-bounds/1 (IR), clafer-bounds/2 (source)\n" ++
-  "semantics: f8adab47a35c23cfbfaa483c0284a201e57ff49e\n" ++
+  "semantics: 486db69a533f4ec66fd763cc1bac47e402dc8e76\n" ++
   "haskell-reference: dbc06d37ef23eb9186d1016e3bf678858621e92d\n" ++
   "source-text: selected static; compilation does not run a solver"
   ++ "\nbehavioral: behavioral-core/1; clafer-behavioral-ir/1; clafer-behavioral-bounds/1"
@@ -31,7 +31,7 @@ def usage : String := "usage: clafer-compiler --version | --help\n" ++
   "       clafer-compiler compile-behavioral-ir INPUT --bounds BOUNDS --output OUTPUT\n" ++
   "       clafer-compiler compile-behavioral-source INPUT --bounds BOUNDS --output OUTPUT\n" ++
   "       clafer-compiler compile-behavioral-explicit INPUT --bounds BOUNDS --output OUTPUT\n" ++
-  "         [--assertion N | --check-all | --scenario FILE [--owner ID]]\n" ++
+  "         [--assertion N | --check-all | --scenario FILE [--owner ID]] [--symmetry-breaking]\n" ++
   "         [--objects N] [--bitwidth N] [--diagnostics text|json]\n" ++
   "Behavioral compilation accepts --format alloy|json; source/explicit also accept rich|core|rich-json|core-json.\n" ++
   "Use - for stdin/stdout (only one input may use stdin).\n" ++
@@ -56,6 +56,7 @@ structure Options where
   owner : Option Nat := none
   explicit : Bool := false
   explicitFormat : String := "alloy"
+  symmetryBreaking : Bool := false
 
 def argumentError (message : String) : Diagnostic :=
   { code := "cli.arguments", phase := "arguments", message }
@@ -65,7 +66,7 @@ def valueOptions : List String :=
    "--assertion", "--scenario", "--owner"]
 
 def flagOptions : List String :=
-  ["--check-all"]
+  ["--check-all", "--symmetry-breaking"]
 
 def parseOptions (args : List String) : Except Diagnostic (List (String × String) × List String) := do
   let (pending, pairs, flags) ← args.foldlM
@@ -94,6 +95,7 @@ def options (args : List String) : Except Diagnostic Options := do
   let (pairs, flags) ← parseOptions rest
   let get := fun key => (pairs.find? (fun entry => entry.1 == key)).map Prod.snd
   let checkAll := flags.contains "--check-all"
+  let symmetryBreaking := flags.contains "--symmetry-breaking"
   let some bounds := get "--bounds" | throw (argumentError "--bounds is required")
   let some output := get "--output" | throw (argumentError "--output is required")
   if bounds.isEmpty || output.isEmpty then throw (argumentError "empty path")
@@ -111,6 +113,11 @@ def options (args : List String) : Except Diagnostic Options := do
         throw (argumentError "rich export requires the model; use core export for a selected query")
     else if command != "compile-behavioral-ir" || !(format == "alloy" || format == "json") then
       throw (argumentError "--format requires behavioral compilation")
+  if symmetryBreaking && command != "compile-behavioral-source" then
+    throw (argumentError "--symmetry-breaking requires compile-behavioral-source")
+  if symmetryBreaking &&
+      ["rich", "core", "rich-json", "core-json"].contains ((get "--format").getD "alloy") then
+    throw (argumentError "--symmetry-breaking requires alloy or json output format")
   if (["--assertion", "--scenario", "--owner"].any (fun key => (get key).isSome) || checkAll) &&
       command != "compile-behavioral-source" then
     throw (argumentError "property/scenario options require compile-behavioral-source")
@@ -132,7 +139,7 @@ def options (args : List String) : Except Diagnostic Options := do
   return ⟨input, bounds, output, ← number "--objects", ← number "--bitwidth",
     command == "compile-source", command == "compile-behavioral-ir", get "--format" == some "json",
     command == "compile-behavioral-source", ← number "--assertion", checkAll, get "--scenario", ← number "--owner",
-    command == "compile-behavioral-explicit", (get "--format").getD "alloy"⟩
+    command == "compile-behavioral-explicit", (get "--format").getD "alloy", symmetryBreaking⟩
 
 def explicitText (format : String) (j : Lean.Json) : String :=
   (if format.endsWith "-json" then j.compress else j.pretty) ++ "\n"
@@ -288,7 +295,7 @@ def run (args : List String) : IO UInt32 := do
           compileExplicit (logicalFile opts.input) input (logicalFile opts.bounds) bounds opts.explicitFormat opts.objects opts.bitwidth
         else if opts.behavioralSource then
           (query.bind fun q => BehavioralSource.compileReport (logicalFile opts.input) input
-            (logicalFile opts.bounds) bounds q opts.objects opts.bitwidth).bind (fun p => do
+            (logicalFile opts.bounds) bounds q opts.objects opts.bitwidth opts.symmetryBreaking).bind (fun p => do
               return (← sourceOutput p.product opts.explicitFormat p.warnings, p.warnings))
         else if opts.behavioral then
           (Behavioral.compileText (logicalFile opts.input) input (logicalFile opts.bounds)

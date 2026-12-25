@@ -191,7 +191,42 @@ non-static parents, unsaturated mandatory children, and explicit core erasure
 (`IR.Behavioral.ModifierLowering.lower`) remain unchanged.
 `Driver.BehavioralSourceTrace.decode` validates trace metadata against
 `schemaFor` (accepting optional `Bounds` to reconstruct scope-derived static
-finality).
+finality, or `symmetrySchema` followed by `eraseSymmetrySlots` when
+symmetry-breaking decoding is enabled with explicit bounds).
+
+`Backend.Alloy.Behavioral.Full.SymmetryBreaking` provides an opt-in
+symmetry-breaking compilation route (`compileWithSymmetryBreaking`) while
+leaving the default `Full.compile` output unchanged. `symmetryPlan` classifies
+eligible non-root concrete non-primitive declarations `d` with direct scope
+`dScope ≥ 2` and a non-primitive, non-self-ancestor declared parent `c`:
+1. **Mechanism 1 (`staticPartition`)**: for `staticChain` children `d` under a
+   `staticChain` parent `c` whose concrete subtypes `parents` are non-empty and
+   all `staticChain`, when `noExactInSubtree v b d` holds, the local upper
+   multiplicity is finite with `upper > 0`, and the summed slice count
+   `total = ∑_{q ∈ parents} (directScope v b q).size * upper` satisfies
+   `1 ≤ total ≤ dScope`. Each concrete parent pool `q` receives a disjoint slice
+   of `(directScope v b q).size * upper` `lone sig` subsignatures partitioning
+   `d`'s `abstract` direct pool, with parent-slice containment facts
+   (`slot.parent in directPool q`), live-at-0 facts (`slot in live`), and
+   per-slice static prefix packing (`some slot_{i+1} implies some slot_i`).
+2. **Mechanism 2 (`temporalOrder`)**: applies to mutable children AND serves as
+   the fallback for `staticChain` children whenever Mechanism 1's guards do not
+   hold (such as `noExactInSubtree = false`, `upper = unbounded`, `upper = 0`,
+   `total = 0`, `total > dScope`, or non-`staticChain` parents). The child's
+   direct pool is marked `abstract` and partitioned into `dScope` `lone sig`
+   slots with static prefix packing, optional ever-live ghost pruning
+   (`all x : directPool | eventually x in live`, omitted whenever
+   `noExactInSubtree` is false because a declaration in the child's containment
+   subtree has an ancestor with an `exact = true` scope), and pure-future
+   adjacent first-appearance ordering via Alloy's weak `releases` operator:
+   `prevAlive releases (currAlive implies prevAlive)` (`.none`), or with
+   parent-order tie-breaking whenever `activeParents.length ≥ 2` and all active
+   parents `q` have `(directScope v b q).size ≤ 1` (valid even for mutable
+   singleton parent pools under T1 fixed identities; `staticChain` is not
+   required on active parents): `.strictParents` (`<`) when `card.high = 1`,
+   and `.nonStrictParents` (`≤`) otherwise. `eraseSymmetrySlots` projects a
+   symmetry-broken `Temporal.Lasso` back to the base schema by dropping the
+   appended `lone sig` slot tables.
 
 Primitive integers have the source carrier `Int`, with the full mathematical
 integer extent at every time. A finite target observes bounded integer literals,
@@ -319,8 +354,34 @@ under `SourceBoundsFits`. `compiled_modifiers_sound`, `compiled_modifiers_comple
 `staticIntRefFacts_complete` prove that omitting redundant lowered
 `final`/`finalref` obligations, marking statically immutable fields non-`var`,
 and enforcing static integer-target reference stability on `staticIntRefPool & live`
-preserve both full soundness and bounded completeness. `modifiers_source`
-retains the unoptimized contract for explicit core erasure.
+preserve both full soundness and bounded completeness.
+
+The modules [`SymmetryProjection.lean`](../ClaferCompiler/Correctness/Behavioral/Full/SymmetryProjection.lean),
+[`SymmetryPruning.lean`](../ClaferCompiler/Correctness/Behavioral/Full/SymmetryPruning.lean)
+and [`SymmetryBreaking.lean`](../ClaferCompiler/Correctness/Behavioral/Full/SymmetryBreaking.lean)
+(all in namespace `ClaferCompiler.Correctness.Behavioral.Full`)
+verify `compileWithSymmetryBreaking` without additional axioms:
+- `eraseSymmetrySlots_satisfies_base` and
+  `compiledWithSymmetryBreaking_sound` (in `SymmetryProjection.lean`) prove that
+  adding disjoint `lone sig` subsignatures leaves `State.universe` and all
+  base-schema formulas invariant, so every satisfying symmetry-broken lasso
+  erases to a base witness and decodes to a genuine `SourceResult`.
+- `pruneObservedLasso`, `prune_observesCompletion` and `prune_fits` (in
+  `SymmetryPruning.lean`) prune never-live ghost identities in eligible
+  non-`exact` containment subtrees while preserving `ObservesCompletion`, `Fits`
+  and `SourceResult`.
+- `compiledWithSymmetryBreaking_complete`,
+  `compiledWithSymmetryBreaking_complete_observed` and
+  `compiledWithSymmetryBreaking_sound_and_complete` (in
+  `SymmetryBreaking.lean`) construct canonical
+  Mechanism 1 parent slices (reusing upstream `staticFinalChain_always_live`)
+  and canonical Mechanism 2 slot permutations (reusing upstream
+  `Clafer.Behavioral.SymmetryBreaking`: `exists_perm_firstAppear_1p`,
+  `exists_perm_firstAppearOrdered_lt`, `exists_perm_firstAppearOrdered_le` and
+  `firstAppearOrderedRel_iff_simple`) so every fitting `SourceResult` witness is
+  realized by a satisfying symmetry-broken lasso.
+
+`modifiers_source` retains the unoptimized contract for explicit core erasure.
 `command_source` distinguishes classical failure of the whole asserted property
 (or batch conjunction for `checkAll`) from strict source negation.
 `sourceResult_checkAll_iff`, `sourceResult_checkAll_nil` and

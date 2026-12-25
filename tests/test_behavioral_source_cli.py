@@ -438,6 +438,89 @@ class BehavioralSourceCLITests(unittest.TestCase):
         self.assertEqual(json.loads(result.stderr)['code'], 'behavioral.unknown-name')
         self.assertNotIn(b'clafer-warning', result.stderr)
 
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_symmetry_breaking_flag_and_default_preservation(self):
+        source = (
+            'abstract final Lane\n'
+            '  final f ?\n'
+            '  b ?\n'
+            'final L0 : Lane\n'
+            'final L1 : Lane\n'
+            'assert [G (one L0)]\n'
+        )
+        b = bounds(6, objects=8, steps=3)
+        b['declarations'] = [
+            dict(id=0, size=1, exact=True),
+            dict(id=1, size=2, exact=False),
+            dict(id=2, size=2, exact=False),
+            dict(id=3, size=3, exact=False),
+            dict(id=4, size=1, exact=False),
+            dict(id=5, size=1, exact=False),
+        ]
+        base = self.compile(source=source, b=b)
+        self.assertEqual((base.returncode, base.stderr), (0, b''))
+        self.assertNotIn(b'lone sig', base.stdout)
+        self.assertNotIn(b'releases', base.stdout)
+        sym = self.compile(source=source, b=b, extra=['--symmetry-breaking'])
+        self.assertEqual((sym.returncode, sym.stderr), (0, b''))
+        self.assertIn(b'lone sig', sym.stdout)
+        self.assertIn(b'releases', sym.stdout)
+        self.assertEqual(self.compile(source=source, b=b, extra=['--symmetry-breaking']).stdout,
+                         sym.stdout)
+        # JSON format, --assertion and --scenario compose cleanly with --symmetry-breaking.
+        prod = self.product(source=source, b=b, extra=['--symmetry-breaking'])
+        self.assertEqual(prod['alloy'].encode(), sym.stdout)
+        self.assertEqual((prod['version'], prod['profile']), ('clafer-behavioral-compilation/2', PROFILE))
+        checked = self.product(source=source, b=b, extra=['--symmetry-breaking', '--assertion', '0'])
+        self.assertEqual(checked['command'], {'kind': 'check', 'assertion': 0})
+        self.assertIn('lone sig', checked['alloy'])
+        self.assertIn('releases', checked['alloy'])
+        (self.work / 'scenario.cfr').write_text('[initially some L0.b]\n')
+        scen = self.product(source=source, b=b, extra=['--symmetry-breaking', '--scenario', 'scenario.cfr'])
+        self.assertEqual(scen['command'], {'kind': 'run'})
+        self.assertIn('releases', scen['alloy'])
+        # Duplicate flag, unsupported formats, and unsupported commands fail with cli.arguments (exit 2).
+        dup = self.compile(source=source, b=b, extra=['--symmetry-breaking', '--symmetry-breaking'])
+        self.assertEqual((dup.returncode, dup.stdout), (2, b''))
+        self.assertEqual(json.loads(dup.stderr)['code'], 'cli.arguments')
+        for fmt in ['rich', 'core', 'rich-json', 'core-json']:
+            with self.subTest(rejected_format=fmt):
+                bad_fmt = self.compile(source=source, b=b, extra=['--format', fmt, '--symmetry-breaking'])
+                self.assertEqual((bad_fmt.returncode, bad_fmt.stdout), (2, b''))
+                diag = json.loads(bad_fmt.stderr)
+                self.assertEqual(diag['code'], 'cli.arguments')
+                self.assertEqual(diag['message'], '--symmetry-breaking requires alloy or json output format')
+        for command in ['compile-ir', 'compile-source', 'compile-behavioral-ir', 'compile-behavioral-explicit']:
+            with self.subTest(rejected_command=command):
+                bad = self.call([command, 'model.cfr', '--bounds', 'bounds.json', '--output', '-',
+                                 '--diagnostics', 'json', '--symmetry-breaking'])
+                self.assertEqual((bad.returncode, bad.stdout), (2, b''))
+                diag = json.loads(bad.stderr)
+                self.assertEqual(diag['code'], 'cli.arguments')
+                self.assertEqual(diag['message'], '--symmetry-breaking requires compile-behavioral-source')
+        # Option ordering & unknown flag handling with --diagnostics json.
+        before_diag_ok = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                    '--output', '-', '--symmetry-breaking', '--diagnostics', 'json'])
+        self.assertEqual((before_diag_ok.returncode, before_diag_ok.stderr), (0, b''))
+        self.assertEqual(before_diag_ok.stdout, sym.stdout)
+        before_diag_err = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                     '--output', '-', '--symmetry-breaking', '--diagnostics', 'json',
+                                     '--assertion', '99'])
+        self.assertEqual((before_diag_err.returncode, before_diag_err.stdout), (2, b''))
+        self.assertEqual(json.loads(before_diag_err.stderr)['code'], 'behavioral.assertion-index')
+        for bad_args in [
+            ['--bogus', '--diagnostics', 'json'],
+            ['--diagnostics', 'json', '--symmetry-breaking', '--bogus'],
+            ['--symmetry-breaking', '--bogus', '--diagnostics', 'json'],
+        ]:
+            with self.subTest(bad_args=bad_args):
+                res = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                 '--output', '-', *bad_args])
+                self.assertEqual((res.returncode, res.stdout), (2, b''))
+                diag = json.loads(res.stderr)
+                self.assertEqual(diag['code'], 'cli.arguments')
+                self.assertEqual(diag['message'], 'unknown option')
+
     # [utest->req~compiler-behavioral-partial-lowering~1]
     # [utest->req~compiler-rich-core-explicit~1]
     def test_filtered_aggregate_cli_and_explicit_roundtrip(self):

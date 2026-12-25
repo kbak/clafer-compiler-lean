@@ -5,6 +5,7 @@ public import ClaferCompiler.Driver.Behavioral
 public import ClaferCompiler.Driver.BehavioralSyntax
 public import ClaferCompiler.Frontend.Behavioral.Elaborate
 public import ClaferCompiler.Backend.Alloy.Behavioral.Full.Compile
+public import ClaferCompiler.Backend.Alloy.Behavioral.Full.SymmetryBreaking
 
 @[expose] public section
 namespace ClaferCompiler.Driver.BehavioralSource
@@ -97,8 +98,9 @@ def sourceName (d : IR.Structural.Declaration (Fin k)) : Text.SourceName := {
   displayName := d.name, logicalFile := d.source.map (·.file)
   startByte := d.source.map (·.startByte), endByte := d.source.map (·.endByte) }
 
-def names (v : IR.BehavioralStructural.Validated k) : Text.Names := {
-  signatures := none :: (List.finRange k).map (fun d => some (sourceName (v.core.structural.get d)))
+def names (v : IR.BehavioralStructural.Validated k) (extraSignatures : Nat := 0) : Text.Names := {
+  signatures := none :: (List.finRange k).map (fun d => some (sourceName (v.core.structural.get d))) ++
+    List.replicate extraSignatures none
   fields := [none, none] ++ (List.finRange k).map (fun d => some (sourceName (v.core.structural.get d))) }
 
 def constraintSyntax (encode : BehavioralSyntax.Pass k) (m : IR.Structural.Core k)
@@ -122,6 +124,11 @@ def inspectRequest (r : Full.Request k) (allocation : Nat) : Except Diagnostic B
     ("scenario", toJson (scenario.map (·.json)))],
     (constraints ++ assertions ++ scenario ++ modifiers).foldl (fun n a => max n a.depth) 1⟩
 
+def compileTarget (r : Full.Request k) (b : Full.Bounds) (fuel : Nat)
+    (symmetryBreaking : Bool) : Except IR.Structural.Diagnostic Full.Compiled :=
+  if symmetryBreaking then Behavioral.Full.compileWithSymmetryBreaking r b fuel
+  else Behavioral.Full.compile r b fuel
+
 structure Product where
   parsed : Frontend.Behavioral.ParsedModel
   request : Full.Request parsed.elaborated.declarations.resolved.count
@@ -131,7 +138,8 @@ structure Product where
   text : String
   mappings : List Text.Mapping
   inspected : Json
-  compiled_checked : Behavioral.Full.compile request bounds fuel = .ok compiled
+  symmetryBreaking : Bool := false
+  compiled_checked : compileTarget request bounds fuel symmetryBreaking = .ok compiled
   profile : String := IR.BehavioralStructural.profile
 
 def encodingDiagnostic (boundsFile : String) (e : IR.Structural.Diagnostic) : Diagnostic := {
@@ -148,7 +156,8 @@ def bodyDiagnostic (source : String)
 
 -- [impl->req~compiler-behavioral-integration~1]
 def compile (file source boundsFile boundsText : String) (query : Query := .model)
-    (objects bitwidth : Option Nat := none) : Except Diagnostic Product := do
+    (objects bitwidth : Option Nat := none) (symmetryBreaking : Bool := false) :
+    Except Diagnostic Product := do
   let profile ← selectedProfile boundsFile boundsText
   let p ← Frontend.Behavioral.parseAndElaborate profile file source
     |>.mapError Diagnostic.ofSource
@@ -158,7 +167,7 @@ def compile (file source boundsFile boundsText : String) (query : Query := .mode
   completeScopes boundsFile r.model.structural b
   let encoded ← inspectRequest r (budget source query)
   let fuel := encoded.depth + 1
-  let out ← match MonadAttach.attach (Behavioral.Full.compile r b fuel) with
+  let out ← match MonadAttach.attach (compileTarget r b fuel symmetryBreaking) with
     | .ok out => pure out
     | .error e => do
       -- Attribute only actual expression failures to the authored input.
@@ -171,10 +180,13 @@ def compile (file source boundsFile boundsText : String) (query : Query := .mode
           if let .error error := Behavioral.Full.constraint r.model.structural b fuel c then
             throw (bodyDiagnostic bodySource c.source error)
       throw (encodingDiagnostic boundsFile e)
-  let rendered ← Temporal.Text.render out.val.module (names r.model.structural) |>.mapError fun _ =>
+  let extraSigs := out.val.module.raw.schema.declarations.signatures.length -
+    (p.elaborated.declarations.resolved.count + 1)
+  let rendered ← Temporal.Text.render out.val.module (names r.model.structural extraSigs) |>.mapError fun _ =>
     { code := "compiler.render", phase := "serialization", category := .operational
       message := "generated temporal text failed checked reconstruction" : Diagnostic }
-  return ⟨p, r, b, fuel, out.val, rendered.text, rendered.mappings, encoded.json, out.property, profile⟩
+  return ⟨p, r, b, fuel, out.val, rendered.text, rendered.mappings, encoded.json,
+    symmetryBreaking, out.property, profile⟩
 
 /-- Additive reporting API; the compiled product and its closed schema are unchanged. -/
 structure Report where
@@ -184,8 +196,9 @@ structure Report where
 -- [impl->req~compiler-diagnostics~1]
 -- [impl->req~compiler-behavioral-integration~1]
 def compileReport (file source boundsFile boundsText : String) (query : Query := .model)
-    (objects bitwidth : Option Nat := none) : Except Diagnostic Report := do
-  let product ← compile file source boundsFile boundsText query objects bitwidth
+    (objects bitwidth : Option Nat := none) (symmetryBreaking : Bool := false) :
+    Except Diagnostic Report := do
+  let product ← compile file source boundsFile boundsText query objects bitwidth symmetryBreaking
   let scenarioWarnings ← match query with
     | .run s => do
       let doc ← Frontend.Behavioral.parseBehavioral product.profile s.file s.text
