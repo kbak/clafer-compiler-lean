@@ -83,13 +83,67 @@ theorem functional_image_bound {A B : Type} {H : Set A} (finite : H.Finite)
     _ ≤ (Set.univ : Set H).ncard := Set.ncard_image_le
     _ = H.ncard := by simp [Set.ncard_univ]
 
+theorem partial_functional_image_card {A B : Type} {S : Set A} (finite : S.Finite)
+    (R : A → B → Prop) (func : ∀ x y z, R x y → R x z → y = z) :
+    {y | ∃ x ∈ S, R x y}.ncard ≤ S.ncard := by
+  let H : Set A := {x ∈ S | ∃ y, R x y}
+  let R' : A → B → Prop := fun x y => x ∈ S ∧ R x y
+  have hsub : H ⊆ S := fun _ hx => hx.1
+  have hfin : H.Finite := finite.subset hsub
+  have hbound := functional_image_bound hfin R'
+    (fun x hx => let ⟨y, hy⟩ := hx.2; ⟨y, ⟨hx.1, hy⟩, fun z hz => func x z y hz.2 hy⟩)
+    S (fun x y hxy => ⟨hxy.1, y, hxy.2⟩)
+  have heq : {y | ∃ x ∈ S, R x y} = {y | ∃ x ∈ S, R' x y} := by
+    ext y
+    simp only [Set.mem_ofPred_eq, R']
+    exact ⟨fun ⟨x, hx, hxy⟩ => ⟨x, hx, hx, hxy⟩, fun ⟨x, hx, _, hxy⟩ => ⟨x, hx, hxy⟩⟩
+  rw [heq]
+  exact hbound.2.trans (Set.ncard_le_ncard hsub finite)
+
+private theorem finset_biUnion_card_le_mul {A B : Type} [DecidableEq A] [DecidableEq B]
+    (s : Finset A) (f : A → Finset B) (limit : Nat) (hf : ∀ x ∈ s, (f x).card ≤ limit) :
+    (s.biUnion f).card ≤ s.card * limit := by
+  induction s using Finset.induction_on with
+  | empty => simp
+  | @insert a s ha ih =>
+    rw [Finset.biUnion_insert, Finset.card_insert_of_notMem ha, Nat.succ_mul]
+    have h1 := Finset.card_union_le (f a) (s.biUnion f)
+    have h2 := hf a (Finset.mem_insert_self a s)
+    have h3 := ih (fun x hx => hf x (Finset.mem_insert_of_mem hx))
+    omega
+
+theorem bounded_fiber_image_card {A B : Type} {S : Set A} (finite : S.Finite)
+    (R : A → B → Prop) (limit : Nat)
+    (fiber : ∀ x ∈ S, {y | R x y}.Finite ∧ {y | R x y}.ncard ≤ limit) :
+    {y | ∃ x ∈ S, R x y}.ncard ≤ S.ncard * limit := by
+  classical
+  have hunion : {y | ∃ x ∈ S, R x y} = ↑(finite.toFinset.biUnion fun x =>
+      if h : x ∈ S then (fiber x h).1.toFinset else ∅) := by
+    ext y
+    simp only [Set.mem_ofPred_eq, Finset.coe_biUnion, Set.mem_iUnion, Finset.mem_coe,
+      finite.mem_toFinset]
+    constructor
+    · rintro ⟨x, hx, hxy⟩
+      refine ⟨x, hx, ?_⟩
+      simp only [dite_eq_left hx, Set.Finite.mem_toFinset]
+      exact hxy
+    · rintro ⟨x, hx, hxy⟩
+      simp only [dite_eq_left hx, Set.Finite.mem_toFinset] at hxy
+      exact ⟨x, hx, hxy⟩
+  rw [hunion, Set.ncard_coe_finset, Set.ncard_eq_toFinset_card S finite]
+  apply finset_biUnion_card_le_mul
+  intro x hx
+  have hxs : x ∈ S := finite.mem_toFinset.mp hx
+  simp only [dite_eq_left hxs, ← Set.ncard_eq_toFinset_card _ (fiber x hxs).1]
+  exact (fiber x hxs).2
+
 -- [proof->req~compiler-full-behavioral-correctness~1]
 theorem StructureBounds.inputs (bounds : StructureBounds v l b)
     (primitive : (v.core.structural.get p).origin = .integer)
     (valid : Clafer.Behavioral.Structural.Valid M CT) :
     InputsBound v (estimates v b) ST completeIntegers := by
   classical
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · refine ⟨Set.finite_singleton _, by simp [estimates], by simp [estimates], ?_⟩
     rintro x hx integer
     obtain rfl := Set.mem_singleton_iff.mp hx
@@ -164,6 +218,84 @@ theorem StructureBounds.inputs (bounds : StructureBounds v l b)
               subst c
               simpa only [estimates, lookup, target, (integerDeclaration_eq v p primitive p).mpr rfl,
                 ↓reduceIte, completeIntegers_decode, ← raw.2.2.2] using bounds.values t x
+  · intro st allowed limit hfan t S hfin
+    cases st with
+    | parent =>
+      have hl : limit = 1 := by simpa [estimates] using hfan.symm
+      subst hl
+      rw [Nat.mul_one]
+      exact partial_functional_image_card hfin
+        (fun x y => (ST).identities.parent x = some y ∧ y ∈ (ST).live t)
+        (fun _ _ _ h1 h2 => Option.some.inj (h1.1.symm.trans h2.1))
+    | deref d =>
+      have hl : limit = 1 := by simpa [estimates] using hfan.symm
+      subst hl
+      rw [Nat.mul_one]
+      have eq : (SemanticsBridge.Behavioral.step (.deref d)).image (M).toEffectiveCore ST t S =
+          {y | ∃ x ∈ S, Clafer.Behavioral.InheritedReference.deref
+            (M).family ((CT).raw (M).toEffectiveCore t) d x y} := by
+        ext y
+        simp only [Clafer.Behavioral.Step.image, SemanticsBridge.Behavioral.step,
+          Set.mem_ofPred_eq, Clafer.Behavioral.Structural.observed_deref M CT valid]
+      rw [eq]
+      exact partial_functional_image_card hfin _
+        (fun _ _ _ h1 h2 => valid.refined_reference_agrees h1 h2)
+    | child d =>
+      have eq : (SemanticsBridge.Behavioral.step (.child d)).image (M).toEffectiveCore ST t S =
+          {y | ∃ x ∈ S, ((CT).raw (M).toEffectiveCore t).contains d x y} := by
+        ext y
+        simp only [Clafer.Behavioral.Step.image, SemanticsBridge.Behavioral.step,
+          Set.mem_ofPred_eq, Clafer.Behavioral.Step.relation,
+          Clafer.Behavioral.Structural.observed_contains]
+      rw [eq]
+      cases hpar : (v.core.structural.get d).parent with
+      | none =>
+        have hl : limit = 0 := by simpa [estimates, hpar] using hfan.symm
+        subst limit
+        have empty : {y | ∃ x ∈ S, ((CT).raw (M).toEffectiveCore t).contains d x y} = ∅ := by
+          apply Set.eq_empty_iff_forall_notMem.mpr
+          rintro y ⟨x, _, hxy⟩
+          obtain ⟨_, c, hc, _⟩ := (valid.states t).typed.1 d x y hxy
+          have hc' : (v.core.structural.get d).parent = some c := by
+            simpa [SemanticsBridge.BehavioralStructural.interpret, SemanticsBridge.Structural.interpret] using hc
+          rw [hpar] at hc'
+          contradiction
+        rw [empty]
+        simp
+      | some c =>
+        cases hup : (v.core.structural.get d).localBounds.upper with
+        | unbounded => simp [estimates, hpar, hup] at hfan
+        | finite u =>
+          have hl : limit = u := by simpa [estimates, hpar, hup] using hfan.symm
+          subst limit
+          apply bounded_fiber_image_card hfin _ u
+          intro x _
+          by_cases hne : ∃ y, ((CT).raw (M).toEffectiveCore t).contains d x y
+          · obtain ⟨y, hxy⟩ := hne
+            obtain ⟨_, c', hc', hx⟩ := (valid.states t).typed.1 d x y hxy
+            have hpar' : (M).toEffectiveCore.family.parent d = some c := by
+              simpa [SemanticsBridge.BehavioralStructural.interpret, SemanticsBridge.Structural.interpret] using hpar
+            have hcc : c' = c := Option.some.inj (hc'.symm.trans hpar')
+            subst c'
+            have mult := (valid.states t).multiplicities d c hpar' x hx
+            have hup' : ((M).toEffectiveCore.family.multiplicity d).upper = .finite u := by
+              simp [SemanticsBridge.BehavioralStructural.interpret, SemanticsBridge.Structural.interpret,
+                SemanticsBridge.Structural.bounds, hup]
+            obtain ⟨_, hub⟩ := mult
+            rw [hup'] at hub
+            obtain ⟨emb⟩ := hub
+            have : Finite {y // ((CT).raw (M).toEffectiveCore t).contains d x y} :=
+              Finite.of_injective emb emb.injective
+            refine ⟨Set.toFinite _, ?_⟩
+            rw [Set.ncard_def]
+            change Nat.card {y // ((CT).raw (M).toEffectiveCore t).contains d x y} ≤ u
+            simpa using Nat.card_le_card_of_injective emb emb.injective
+          · have hempty : {y | ((CT).raw (M).toEffectiveCore t).contains d x y} = ∅ := by
+              apply Set.eq_empty_iff_forall_notMem.mpr
+              intro y hxy
+              exact hne ⟨y, hxy⟩
+            rw [hempty]
+            simp
 
 open Backend.Alloy.Temporal
 

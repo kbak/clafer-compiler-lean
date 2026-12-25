@@ -64,6 +64,16 @@ theorem integerFold (op : IR.BehavioralArithmetic.Fold)
         (integerBinary _ _ _ hi (hv a List.mem_cons_self))
   exact fold _ (Value.pure_built _)
 
+theorem integerGuarded (op : IR.BehavioralArithmetic.Fold)
+    {filt : Backend.Alloy.Behavioral.Partial.Translation} {body : Backend.Alloy.Behavioral.Full.Value Integer}
+    (hc : Partial.Built filt) (hb : Value.Built body) :
+    Value.Built (Backend.Alloy.Behavioral.Full.integerGuarded op filt body) := by
+  intro g x member
+  rcases List.mem_cons.mp member with eq | member
+  · cases eq
+    exact .binary .conj hc.defined (.unary .neg hc.truth.positive)
+  · exact Value.guard_built _ _ (.binary .conj hc.defined hc.truth.positive) hb g x member
+
 theorem all (ps : List Formula) (h : ∀ p ∈ ps, p.Built) : (Expressions.all ps).Built := by
   induction ps with
   | nil => exact .truth
@@ -165,6 +175,58 @@ theorem occurrenceChoices (aliases : List Rel)
   | cons pair domains ih =>
     exact ih _ (Value.map_built _ _ (Value.pair_built _ _ hi (selectionChecked aliases pair.1 pair.2.budget)))
 
+theorem foldSelect_built (k : Nat) (c : Expressions.Context n) (domain : Rel)
+    (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate) :
+    Value.Built (Expressions.foldSelect k c domain estimate) := by
+  unfold Expressions.foldSelect
+  split
+  · exact Value.pure_built _
+  · exact selectionChecked (c.captureAliases estimate.values) domain estimate.budget
+
+theorem foldOccurrenceChoices (k : Nat) (c : Expressions.Context n)
+    (domains : List (Rel × IR.Behavioral.Expression.Ranges.CollectionEstimate))
+    (initial : Backend.Alloy.Behavioral.Full.Value (List Rel)) (hi : Value.Built initial) :
+    Value.Built (domains.foldl (fun choices (relation, estimate) =>
+      (choices.pair (Expressions.foldSelect k c relation estimate)).map
+        (fun (before, now) => before ++ now)) initial) := by
+  induction domains generalizing initial with
+  | nil => exact hi
+  | cons pair domains ih =>
+    exact ih _ (Value.map_built _ _ (Value.pair_built _ _ hi (foldSelect_built k c pair.1 pair.2)))
+
+theorem wrapFormula_built : ∀ (depth : Nat) (rem : Rel) {p : Formula},
+    p.Built → (Expressions.wrapFormula depth rem p).Built
+  | 0, _, _, hp => .binary .conj (.unary .neg (.mult _ _)) hp
+  | d + 1, _, _, hp => .exists_ _ (wrapFormula_built d _ hp)
+
+theorem wrapPartial_built (depth : Nat) (rem : Rel) {p : Backend.Alloy.Behavioral.Partial.Translation}
+    (hp : Partial.Built p) : Partial.Built (Expressions.wrapPartial depth rem p) :=
+  ⟨⟨wrapFormula_built depth rem hp.truth.raw, wrapFormula_built depth rem hp.truth.positive,
+    wrapFormula_built depth rem hp.truth.negative⟩, wrapFormula_built depth rem hp.defined⟩
+
+theorem orPartial_built {a b : Backend.Alloy.Behavioral.Partial.Translation}
+    (ha : Partial.Built a) (hb : Partial.Built b) : Partial.Built (Expressions.orPartial a b) :=
+  ⟨⟨.binary .disj ha.truth.raw hb.truth.raw, .binary .disj ha.truth.positive hb.truth.positive,
+    .binary .disj ha.truth.negative hb.truth.negative⟩, .binary .disj ha.defined hb.defined⟩
+
+theorem orPartial_foldr_built (ps : List Backend.Alloy.Behavioral.Partial.Translation)
+    (hp : ∀ p ∈ ps, Partial.Built p) :
+    Partial.Built (ps.foldr Expressions.orPartial Expressions.emptyPartial) := by
+  induction ps with
+  | nil => exact ⟨⟨.falsity, .falsity, .falsity⟩, .falsity⟩
+  | cons p ps ih =>
+    exact orPartial_built (hp p List.mem_cons_self)
+      (ih (fun q hq => hp q (List.mem_cons_of_mem _ hq)))
+
+theorem quantifyExact_built (budget : Nat) (relation : Rel)
+    (atDepth : Nat → Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
+    (hf : ∀ d, Success Partial.Built (atDepth d)) :
+    Success Partial.Built (Expressions.quantifyExact budget relation atDepth) := by
+  apply bind (Q := Partial.Built) (mapM _ (List.range (budget + 1)) fun d =>
+    bind (hf d) fun p hp => pure (wrapPartial_built d relation hp))
+  intro branches hb
+  exact pure (orPartial_foldr_built branches hb)
+
 theorem partialMapM (a : Backend.Alloy.Behavioral.Full.Value α)
     (f : α → Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
     (ha : Value.Built a) (hf : ∀ x, Success Partial.Built (f x)) :
@@ -219,18 +281,90 @@ theorem lowerStep_collections (c : Expressions.Context n) (a : IR.Behavioral.Exp
   | cons a ds => exact bind (ih.collection c a) (fun left hl => bind (ih.collections c ds)
       (fun right hr => pure (Value.map_built _ _ (Value.pair_built left right hl hr))))
 
+theorem lowerFilteredFold_built (c : Expressions.Context n)
+    (op : IR.BehavioralArithmetic.Fold)
+    (domain : IR.Behavioral.Expression.Collection k n)
+    (filter : IR.Behavioral.Expression.Formula k (n + 1))
+    (body : IR.Behavioral.Expression.Integer k (n + 1))
+    (use : Expressions.Context n → Backend.Alloy.Behavioral.Full.Value Integer →
+      Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
+    (huse : ∀ sc val, Value.Built val → Success Partial.Built (use sc val)) :
+    Success Partial.Built (Expressions.lowerFilteredFold b fuel next c op domain filter body use) := by
+  apply bind_any (Q := Partial.Built)
+  intro estimate
+  apply bind (Q := Partial.Built) (ih.collection c domain)
+  intro domainVal hd
+  apply partialMapM _ _ hd
+  intro relation
+  apply quantifyExact_built
+  intro depth
+  apply bind (Q := Partial.Built) (mapM _ ((List.range depth).map fun i => Rel.var (depth - 1 - i)) fun entry =>
+    bind (ih.formula ((c.shift depth).push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) filter)
+      (fun filt hc =>
+        bind (ih.integer ((c.shift depth).push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) body)
+          (fun val hv => pure (integerGuarded op hc hv))))
+  intro values hv
+  exact huse (c.shift depth) (Backend.Alloy.Behavioral.Full.integerFold op values) (integerFold op values hv)
+
+theorem lowerIntegerCompare_built (c : Expressions.Context n) (cmp : Backend.Alloy.Comparison)
+    (a d : IR.Behavioral.Expression.Integer k n) :
+    Success Partial.Built (Expressions.lowerIntegerCompare b fuel next c cmp a d) := by
+  unfold Expressions.lowerIntegerCompare
+  split
+  · apply lowerFilteredFold_built ih b fuel
+    intro sc lhs hl
+    exact bind (ih.integer sc _) (fun right hr =>
+      pure (predicate _ _ (Value.pair_built lhs right hl hr) (fun _ => .compare _ _ _)))
+  · split
+    · apply lowerFilteredFold_built ih b fuel
+      intro sc rhs hr
+      exact bind (ih.integer sc _) (fun left hl =>
+        pure (predicate _ _ (Value.pair_built left rhs hl hr) (fun _ => .compare _ _ _)))
+    · exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
+        (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ => .compare _ _ _))))
+
+theorem lowerIntegerCollectionEqual_built (c : Expressions.Context n)
+    (a : IR.Behavioral.Expression.Integer k n) (d : IR.Behavioral.Expression.Collection k n) :
+    Success Partial.Built (Expressions.lowerIntegerCollectionEqual b fuel next c a d) := by
+  unfold Expressions.lowerIntegerCollectionEqual
+  apply bind_any (Q := Partial.Built)
+  intro aRange
+  apply bind_any (Q := Partial.Built)
+  intro dEst
+  split
+  · apply lowerFilteredFold_built ih b fuel
+    intro sc lhs hl
+    exact bind (ih.collection sc d) (fun right hr =>
+      pure (predicate _ _ (Value.pair_built lhs right hl hr) (fun _ =>
+        .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _))))
+  · exact bind (ih.integer c a) (fun left hl => bind (ih.collection c d)
+      (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ =>
+        .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _)))))
+
 theorem lowerStep_predicate (c : Expressions.Context n) (a : IR.Behavioral.Expression.Predicate k n) :
     Success Partial.Built ((Expressions.lowerStep v b fuel next).predicate c a) := by
   cases a with
   | inhabited a => exact bind (ih.collection c a) (fun value built => pure (predicate value _ built (fun _ => .mult _ _)))
-  | equal a d => exact bind (ih.collection c a) (fun left hl => bind (ih.collection c d)
-      (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ => .equal _ _))))
+  | equal a d =>
+    change Success Partial.Built (match a with
+      | .integer a => match d with
+        | .integer d => Expressions.lowerIntegerCompare b fuel next c .eq a d
+        | _ => Expressions.lowerIntegerCollectionEqual b fuel next c a d
+      | _ => match d with
+        | .integer d => Expressions.lowerIntegerCollectionEqual b fuel next c d a
+        | _ => do return ((← next.collection c a).pair (← next.collection c d)).predicate (fun (x, y) => .equal x y))
+    split
+    · split
+      · exact lowerIntegerCompare_built ih b fuel c .eq _ _
+      · exact lowerIntegerCollectionEqual_built ih b fuel c _ _
+    · split
+      · exact lowerIntegerCollectionEqual_built ih b fuel c _ _
+      · exact bind (ih.collection c _) (fun left hl => bind (ih.collection c _)
+          (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ => .equal _ _))))
   | subset a d => exact bind (ih.collection c a) (fun left hl => bind (ih.collection c d)
       (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ => .subset _ _))))
-  | integerEqual a d => exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
-      (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ => .compare _ _ _))))
-  | less a d => exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
-      (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ => .compare _ _ _))))
+  | integerEqual a d => exact lowerIntegerCompare_built ih b fuel c .eq a d
+  | less a d => exact lowerIntegerCompare_built ih b fuel c .lt a d
 
 theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Expression.Integer k n) :
     Success Value.Built ((Expressions.lowerStep v b fuel next).integer c a) := by
@@ -241,16 +375,24 @@ theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Express
     intro estimate
     apply bind (Q := Value.Built) (ih.collection c a)
     intro value built
-    apply pure (P := Value.Built)
-    apply Value.bind_built _ _ built
-    intro relation
-    apply Value.bind_built _ _ (Value.selections_built _ _ _)
-    intro heads
-    apply Value.guard_built _ _ (.binary .conj (.subset _ _) (.equal _ _))
-    apply integerFold
-    intro entry member
-    obtain ⟨r, _, rfl⟩ := List.mem_map.mp member
-    exact Value.pure_built _
+    split
+    · apply pure (P := Value.Built)
+      apply Value.bind_built _ _ built
+      intro relation g x member
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
+      rcases member with ⟨rfl, _⟩ | ⟨rfl, _⟩
+      · exact .unary .neg (.mult _ _)
+      · exact .binary .conj (.mult _ _) (.subset _ _)
+    · apply pure (P := Value.Built)
+      apply Value.bind_built _ _ built
+      intro relation
+      apply Value.bind_built _ _ (Value.selections_built _ _ _)
+      intro heads
+      apply Value.guard_built _ _ (.binary .conj (.subset _ _) (.equal _ _))
+      apply integerFold
+      intro entry member
+      obtain ⟨r, _, rfl⟩ := List.mem_map.mp member
+      exact Value.pure_built _
   | extract a => exact bind_any (fun range => bind (ih.collection c a) (fun value built =>
       pure (Value.bind_built _ _ built (IntegerObservation.extractionBody_built range.values))))
   | cardinality a => exact bind_any (fun range => bind (ih.collection c a) (fun value built =>
@@ -265,9 +407,25 @@ theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Express
     intro domains hd
     apply valueMapM _ _ hd
     intro relations
-    apply valueMapM _ _ (occurrenceChoices c.lexical.aliases _ _ (Value.pure_built _))
+    apply valueMapM _ _ (foldOccurrenceChoices k c _ _ (Value.pure_built _))
     intro occurrences
     apply bind (Q := Value.Built) (mapM _ occurrences (fun _ => ih.integer _ body))
+    intro values hv
+    exact pure (integerFold op values hv)
+  | filteredFold op domain filter body =>
+    apply bind_any (Q := Value.Built)
+    intro estimate
+    apply bind (Q := Value.Built) (ih.collection c domain)
+    intro domainVal hd
+    apply valueMapM _ _ hd
+    intro relation
+    apply valueMapM _ _ (selectionChecked (c.captureAliases estimate.values) relation estimate.budget)
+    intro members
+    apply bind (Q := Value.Built) (mapM _ members (fun entry =>
+      bind (ih.formula (c.push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) filter)
+        (fun filt hc =>
+          bind (ih.integer (c.push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) body)
+            (fun val hv => pure (integerGuarded op hc hv)))))
     intro values hv
     exact pure (integerFold op values hv)
   | ite cond a d => exact bind (ih.formula c cond) (fun cond hc => bind (ih.integer c a)

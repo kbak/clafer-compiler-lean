@@ -58,6 +58,16 @@ def estimates (v : IR.BehavioralStructural.Validated k) (b : Bounds) : Expressio
         | none => ⟨0, ⟨0, 0⟩, 0⟩
         | some target => ⟨min b.objects (declaredScope v b d).size,
             if integerDeclaration v target then integerRange b else ⟨0, 0⟩, 0⟩
+  stepFanout := fun step => match step with
+    | .parent => some 1
+    | .deref _ => some 1
+    | .child d =>
+      match (v.core.structural.get d).parent with
+      | none => some 0
+      | some _ =>
+        match (v.core.structural.get d).localBounds.upper with
+        | .finite u => some u
+        | .unbounded => none
 
 def scopeFact (scope : Scope) (r : Temporal.Rel) : Temporal.Formula :=
   if scope.exact then .compare .eq (.count r) (.literal (Int.ofNat scope.size))

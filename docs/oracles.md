@@ -10,7 +10,7 @@ native-generated Alloy. These executions supply testing evidence, not new theore
 
 The [machine-readable profile](../scripts/oracles/profile.json) and
 [source register](sources.md) pin Haskell `dbc06d37ef23eb9186d1016e3bf678858621e92d`,
-semantics `4ea46577405174d39d3f20e39b4500c78484cd2c`, Lean 4.36.0 and Alloy 6.2.0
+semantics `540b3a70432def750157f655813e1cc7a2622177`, Lean 4.36.0 and Alloy 6.2.0
 distribution SHA-256 `6b8c1cb5bc93bedfc7c61435c4e1ab6e688a242dc702a394628d9a9801edb78d`.
 The Haskell library build uses Stack 3.11.1, GHC 9.12.4, `nightly-2026-11-11`, and the reviewed claferIG dependency.
 It reuses the accepted `Data.Map`/aeson exporter; `json-builder` and `StringMap`

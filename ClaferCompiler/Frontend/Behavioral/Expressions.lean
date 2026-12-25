@@ -61,6 +61,23 @@ def certifiedAt (doc : Document) (v : IR.BehavioralStructural.Validated k) (owne
         let boolean ← lift (booleanCertified body.val)
         return ⟨.formula (Expression.binders q.val names.length disjoint.isSome heads.val.2 boolean.val),
           .quantified plan.legal q.property domain.property (heads_sound heads.property) body.property boolean.property⟩
+      | .filteredAggregate op binder domain filter body _ => do
+        if hop : op.text = "sum" ∨ op.text = "product" then
+          if hb : Resolution.reserved binder.text = true then
+            throw (Resolution.errorAt binder "behavioral.reserved-binder" "Reserved binder name.")
+          else
+            let domain ← next Γ cursor domain
+            let heads ← lift (MonadAttach.attach (Values.heads domain.val))
+            let elemCtx := push Γ binder heads.val.1
+            let filter ← next elemCtx none filter
+            let boolean ← lift (booleanCertified filter.val)
+            let body ← next elemCtx none body
+            let term ← lift (MonadAttach.attach (Values.integer v body.val))
+            return ⟨.integer (.filteredFold (if op.text == "sum" then .sum else .product)
+                heads.val.2 boolean.val term.val),
+              .filteredAggregate hop (Bool.eq_false_iff.mpr hb) domain.property (heads_sound heads.property)
+                filter.property boolean.property body.property (integer_sound v term.property)⟩
+        else throw (failure doc e "behavioral.unsupported-aggregate")
       | .letSet _ binder value body _ => do
         if hb : Resolution.reserved binder.text = true then
           throw (Resolution.errorAt binder "behavioral.reserved-binder" "Reserved binder name.")

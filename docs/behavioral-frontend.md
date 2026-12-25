@@ -39,7 +39,7 @@ in a tighter context.
 | `E10` | `X`/`next`, `F`/`eventually`, `G`/`globally` followed by `E10` |
 | `E11` | `! E11` |
 | `E15` | comparisons `=`, `!=`, `<`, `>`, `<=`, `>=`, `in`, `not in` |
-| `E16` | `some`, `no`/`not`, `one`, `lone` followed by `E20` |
+| `E16` | `some`, `no`/`not`, `one`, `lone` followed by `E20`; `sum name : E21 where E1 \| E16`; `product name : E21 where E1 \| E16` |
 | `E17`–`E18` | `+`, `-`; then `*`, `/`, `%` |
 | `E19` | `min E20`, `max E20` |
 | `E20` | `sum E21`, `product E21`, `# E21`, `- E21` |
@@ -350,7 +350,11 @@ Partial navigation propagates undefinedness, including selection of `noclafer`
 from a partial input. `let` captures a complete collection; grouped quantifiers resolve
 the domain before introducing names and retain the hidden domain slot.
 `sum`/`product` split syntactic union operands into separate occurrence folds,
-using strict singleton target extraction per head. Ordinary arithmetic instead
+using strict singleton target extraction per head. Filtered comprehension
+aggregates `sum v : D where P | e` and `product v : D where P | e` (with
+contextual `where`, retaining existing declaration names and unary `sum`/`product`
+forms) bind `v` over the finite domain `D` in `P` and `e` and elaborate to
+`Expression.Integer.filteredFold`. Ordinary arithmetic instead
 coerces the distinct target set. Missing values remain partial operations.
 `Operands` independently specifies syntactic union splitting; each successful
 `operandsAt` result carries its source derivation. Insufficient traversal fuel
@@ -455,7 +459,10 @@ budget. Success carries an erased derivation from the independent
 [`FormulaBound`](../ClaferCompiler/IR/Behavioral/RangeRules.lean) constructor rules.
 It checks both conditional branches, every Boolean operand, temporal subformulas,
 and binder bodies even when their domains are empty. Fold bounds retain repeated
-syntactic operands and check the C6 prefix-inclusive sum/product ranges. Quantified
+syntactic operands and check the C6 prefix-inclusive sum/product ranges;
+filtered comprehension folds (`filteredFold`) additionally check the filter
+formula and body integer under the singleton element context and include the
+neutral fold identity (`0` for `sum`, `1` for `product`) via `guardedRange`. Quantified
 locals have singleton budgets; `let` captures retain the complete domain budget.
 All intermediate scalar ranges must fit the selected width; division and remainder
 exclude possible zero divisors. Insufficient traversal fuel is a diagnostic.

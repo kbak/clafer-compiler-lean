@@ -111,16 +111,34 @@ theorem enumeration_members {sets : List (Set α)} {lists : List (List α)}
     · obtain ⟨T, ht, hx⟩ := ih x hx
       exact ⟨T, by simp [ht], hx⟩
 
-def relations (next : Pass k) (c : Context n) (estimates : List Expression.Ranges.CollectionEstimate)
+def relations (k : Nat) (next : Pass k) (c : Context n) (estimates : List Expression.Ranges.CollectionEstimate)
     (op : IR.BehavioralArithmetic.Fold) (body : Expression.Integer k (n + 1))
     (rs : List Rel) : Result (Value Integer) :=
-  valueMapM (FoldSelections.choices c.lexical.aliases (rs.zip estimates))
+  valueMapM (FoldSelections.foldChoices k c (rs.zip estimates))
     (heads next c (Expression.Ranges.family estimates) op body)
 
 theorem relations_built (ib : SyntaxBuilt.PassBuilt next) :
-    SyntaxBuilt.Success Full.Value.Built (relations next c estimates op body rs) :=
-  SyntaxBuilt.valueMapM _ _ (FoldSelections.choices_built _ _ (Full.Value.pure_built _))
+    SyntaxBuilt.Success Full.Value.Built (relations k next c estimates op body rs) :=
+  SyntaxBuilt.valueMapM _ _ (FoldSelections.foldChoices_built k c _ (Full.Value.pure_built _))
     (fun _ => heads_built ib)
+
+private theorem pair_bounds {rs : List Rel} {estimates : List Expression.Ranges.CollectionEstimate}
+    {sets : List (Set (Completion o))}
+    (len : rs.length = estimates.length)
+    (bounded : List.Forall₂ (Ranges.CollectionBound completeIntegers) estimates sets) :
+    List.Forall₂ (fun pair S => Ranges.CollectionBound completeIntegers pair.2 S) (rs.zip estimates) sets := by
+  induction rs generalizing estimates sets with
+  | nil =>
+    cases estimates with
+    | nil => cases bounded; exact .nil
+    | cons _ _ => simp at len
+  | cons r rs ih =>
+    cases estimates with
+    | nil => simp at len
+    | cons est estimates =>
+      cases bounded with
+      | cons hb hrest =>
+        exact .cons hb (ih (by simpa using len) hrest)
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem relations_observation (hm : ModelRows v b s τ σ labels)
@@ -129,19 +147,24 @@ theorem relations_observation (hm : ModelRows v b s τ σ labels)
     (bound : Expression.Ranges.IntegerBound b
       (Expression.Ranges.push c.estimates (Expression.Ranges.singleton (Expression.Ranges.family estimates))) body range)
     (vars : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body)
+    (terms : ∀ r ∈ rs, r.Term)
+    (len : rs.length = estimates.length)
     (rows : List.Forall₂ (FoldSelections.DomainRows labels s b.width τ e t lets) (rs.zip estimates) sets)
     (inside : Ranges.unionSets sets ⊆ observedDomain b.width)
     (bounded : List.Forall₂ (Ranges.CollectionBound completeIntegers) estimates sets)
     (fits : (Expression.Ranges.foldRange op (Expression.Ranges.family estimates).budget range).fits b.width = true)
-    (success : relations next c estimates op body rs = .ok result) :
+    (success : relations k next c estimates op body rs = .ok result) :
     IntegerObservation s b.width τ e t
       ((SemanticsBridge.BehavioralArithmetic.fold op).eval
         (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {ix.2}) t)) result lets := by
-  apply sameSource_map _ _ (FoldSelections.choices_built _ _ (Full.Value.pure_built _))
-    (fun _ => heads_built ib) ?_ (FoldSelections.choices_complete hc rows) success
+  have pbounds := pair_bounds len bounded
+  have pterms : ∀ pair ∈ rs.zip estimates, pair.1.Term := fun pair hp =>
+    terms pair.1 (List.of_mem_zip hp).1
+  apply sameSource_map _ _ (FoldSelections.foldChoices_built k c _ (Full.Value.pure_built _))
+    (fun _ => heads_built ib) ?_ (FoldSelections.foldChoices_complete hc rows pbounds) success
   intro entries result selected compiled
-  obtain ⟨lists, represented, singles⟩ := FoldSelections.choices_sources hc rows selected
+  obtain ⟨lists, represented, singles⟩ := FoldSelections.foldChoices_sources hm hc pterms rows pbounds selected
   rw [Occurrences.fold_occurrences_sourceValue represented op
     (fun x => SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers body (ρ.push {x}) t)]
   exact heads_observation hm ih hc bound vars (enumeration_members represented) inside
@@ -214,8 +237,8 @@ theorem foldStep (hm : ModelRows v b s τ σ labels)
       cases compiled : next.collections c ds with
       | error err => simp [lowerStep, analyzed, compiled, bind, Except.bind] at success
       | ok domainsValue =>
-        have run : valueMapM domainsValue (FoldStep.relations next c certificate.val op body) = .ok result := by
-          unfold FoldStep.relations FoldStep.heads FoldSelections.choices FoldSelections.selected
+        have run : valueMapM domainsValue (FoldStep.relations k next c certificate.val op body) = .ok result := by
+          unfold FoldStep.relations FoldStep.heads FoldSelections.foldChoices
           simpa [lowerStep, analyzed, compiled, bind, Except.bind, pure, Except.pure] using success
         change IntegerObservation s b.width τ e t
           ((SemanticsBridge.Behavioral.Expression.collections (Sets.model v) σ completeIntegers ds ρ t).bind fun sets =>
@@ -225,8 +248,19 @@ theorem foldStep (hm : ModelRows v b s τ σ labels)
           (fun _ => FoldStep.relations_built ib) ?_ run
         intro relations sets value source rows branch
         have domainRows := FoldSelections.domains hm hc certificate.property source rows
-        exact FoldStep.relations_observation hm ih ib hc bodyBound varsBody domainRows
-          (FoldSelections.domains_inside domainRows)
-          (Ranges.collections_bound hm.ranges hc.ranges certificate.property source) fits branch
+        have bounded := Ranges.collections_bound hm.ranges hc.ranges certificate.property source
+        have rterms : ∀ r ∈ relations, r.Term := by
+          clear domainRows bounded source branch
+          induction rows with
+          | nil => simp
+          | cons h _ ih =>
+            intro r hr
+            rcases List.mem_cons.mp hr with rfl | hr
+            · exact h.1
+            · exact ih r hr
+        have hlen : relations.length = certificate.val.length :=
+          rows.length_eq.trans bounded.length_eq.symm
+        exact FoldStep.relations_observation hm ih ib hc bodyBound varsBody rterms hlen domainRows
+          (FoldSelections.domains_inside domainRows) bounded fits branch
 
 end ClaferCompiler.Correctness.Behavioral.Full.Expressions

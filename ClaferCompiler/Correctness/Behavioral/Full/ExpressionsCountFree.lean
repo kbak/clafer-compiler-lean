@@ -130,6 +130,16 @@ theorem integerFold (op : IR.BehavioralArithmetic.Fold)
         (integerBinary _ hi (hv a List.mem_cons_self))
   exact fold _ (ValuePure.pure _ (.literal _))
 
+theorem integerGuarded (op : IR.BehavioralArithmetic.Fold)
+    {filt : Backend.Alloy.Behavioral.Partial.Translation} {body : Backend.Alloy.Behavioral.Full.Value Integer}
+    (hc : PartialPure filt) (hb : ValuePure IntegerPure body) :
+    ValuePure IntegerPure (Backend.Alloy.Behavioral.Full.integerGuarded op filt body) := by
+  intro g x member
+  rcases List.mem_cons.mp member with eq | member
+  · cases eq
+    exact ⟨by simpa using And.intro hc.2.2.2 hc.2.1, .literal _⟩
+  · exact ValuePure.guard body _ hb ((pure_binary _ _ _).mpr ⟨hc.2.2.2, hc.2.1⟩) g x member
+
 theorem extreme (op : IR.Behavioral.Primitive.Extreme) (r : IR.Expr.Interval)
     (ha : GuardPure a) : GuardPure (collectionExtreme op r a) := by
   apply ValuePure.bind _ _ ha
@@ -205,6 +215,40 @@ theorem valueMapM (a : Backend.Alloy.Behavioral.Full.Value α)
           · exact ih (fun g x hx => ha g x (List.mem_cons_of_mem _ hx)) g x member
     exact all
 
+theorem wrapFormula_pure : ∀ (depth : Nat) (rem : Rel) {p : Formula},
+    FormulaPure p → FormulaPure (Expressions.wrapFormula depth rem p)
+  | 0, _, _, hp => by simpa [Expressions.wrapFormula] using hp
+  | d + 1, _, _, hp => by
+    simpa [Expressions.wrapFormula] using wrapFormula_pure d _ hp
+
+theorem wrapPartial_pure (depth : Nat) (rem : Rel) {p : Backend.Alloy.Behavioral.Partial.Translation}
+    (hp : PartialPure p) : PartialPure (Expressions.wrapPartial depth rem p) :=
+  ⟨wrapFormula_pure depth rem hp.1, wrapFormula_pure depth rem hp.2.1,
+    wrapFormula_pure depth rem hp.2.2.1, wrapFormula_pure depth rem hp.2.2.2⟩
+
+theorem orPartial_pure {a b : Backend.Alloy.Behavioral.Partial.Translation}
+    (ha : PartialPure a) (hb : PartialPure b) : PartialPure (Expressions.orPartial a b) :=
+  ⟨(pure_binary _ _ _).mpr ⟨ha.1, hb.1⟩, (pure_binary _ _ _).mpr ⟨ha.2.1, hb.2.1⟩,
+    (pure_binary _ _ _).mpr ⟨ha.2.2.1, hb.2.2.1⟩, (pure_binary _ _ _).mpr ⟨ha.2.2.2, hb.2.2.2⟩⟩
+
+theorem orPartial_foldr_pure (ps : List Backend.Alloy.Behavioral.Partial.Translation)
+    (hp : ∀ p ∈ ps, PartialPure p) :
+    PartialPure (ps.foldr Expressions.orPartial Expressions.emptyPartial) := by
+  induction ps with
+  | nil => exact ⟨pure_falsity, pure_falsity, pure_falsity, pure_falsity⟩
+  | cons p ps ih =>
+    exact orPartial_pure (hp p List.mem_cons_self)
+      (ih (fun q hq => hp q (List.mem_cons_of_mem _ hq)))
+
+theorem quantifyExact_pure (budget : Nat) (relation : Rel)
+    (atDepth : Nat → Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
+    (hf : ∀ d, Success PartialPure (atDepth d)) :
+    Success PartialPure (Expressions.quantifyExact budget relation atDepth) := by
+  apply SyntaxBuilt.bind (Q := PartialPure) (SyntaxBuilt.mapM _ (List.range (budget + 1)) fun d =>
+    SyntaxBuilt.bind (hf d) fun p hp => SyntaxBuilt.pure (wrapPartial_pure d relation hp))
+  intro branches hb
+  exact SyntaxBuilt.pure (orPartial_foldr_pure branches hb)
+
 theorem partialMapM (a : Backend.Alloy.Behavioral.Full.Value α)
     (f : α → Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
     (ha : GuardPure a) (hf : ∀ x, Success PartialPure (f x)) :
@@ -229,18 +273,25 @@ theorem selectionChecked (aliases : List Rel) (domain : Rel) (budget : Nat) :
   cases List.mem_singleton.mp member
   exact ⟨pure_equal _ _, trivial⟩
 
-theorem occurrenceChoices (aliases : List Rel)
+theorem foldSelect_pure (k : Nat) (c : Expressions.Context n) (domain : Rel)
+    (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate) :
+    GuardPure (Expressions.foldSelect k c domain estimate) := by
+  unfold Expressions.foldSelect
+  split
+  · exact ValuePure.pure _ trivial
+  · exact selectionChecked (c.captureAliases estimate.values) domain estimate.budget
+
+theorem foldOccurrenceChoices (k : Nat) (c : Expressions.Context n)
     (domains : List (Rel × IR.Behavioral.Expression.Ranges.CollectionEstimate))
     (initial : Backend.Alloy.Behavioral.Full.Value (List Rel)) (hi : GuardPure initial) :
     GuardPure (domains.foldl (fun choices (relation, estimate) =>
-      (choices.pair ((Value.selections aliases relation estimate.budget).bind fun heads =>
-        ⟨[(Formula.equal relation (union heads), heads)]⟩)).map
-          (fun (before, now) => before ++ now)) initial) := by
+      (choices.pair (Expressions.foldSelect k c relation estimate)).map
+        (fun (before, now) => before ++ now)) initial) := by
   induction domains generalizing initial with
   | nil => exact hi
   | cons pair domains ih =>
     exact ih _ (ValuePure.map _ _ (ValuePure.pair _ _ hi
-      (selectionChecked aliases pair.1 pair.2.budget)) (fun _ _ => trivial))
+      (foldSelect_pure k c pair.1 pair.2)) (fun _ _ => trivial))
 
 /-- Constructor invariant for all emitted alternatives, independent of source
 values or guards that happen to hold in a particular state. -/
@@ -295,21 +346,94 @@ theorem lowerStep_collections (c : Expressions.Context n) (a : IR.Behavioral.Exp
   | cons a ds => exact bind (ih.collection c a) (fun left hl => bind (ih.collections c ds)
       (fun right hr => pure (ValuePure.map _ _ (ValuePure.pair left right hl hr) (fun _ _ => trivial))))
 
+theorem lowerFilteredFold_pure (c : Expressions.Context n)
+    (op : IR.BehavioralArithmetic.Fold)
+    (domain : IR.Behavioral.Expression.Collection k n)
+    (filter : IR.Behavioral.Expression.Formula k (n + 1))
+    (body : IR.Behavioral.Expression.Integer k (n + 1))
+    (use : Expressions.Context n → Backend.Alloy.Behavioral.Full.Value Integer →
+      Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
+    (huse : ∀ sc val, ValuePure IntegerPure val → Success PartialPure (use sc val)) :
+    Success PartialPure (Expressions.lowerFilteredFold b fuel next c op domain filter body use) := by
+  apply bind_any (Q := PartialPure)
+  intro estimate
+  apply bind (Q := PartialPure) (ih.collection c domain)
+  intro domainVal hd
+  apply partialMapM _ _ hd
+  intro relation
+  apply quantifyExact_pure
+  intro depth
+  apply bind (Q := PartialPure) (mapM _ ((List.range depth).map fun i => Rel.var (depth - 1 - i)) fun entry =>
+    bind (ih.formula ((c.shift depth).push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) filter)
+      (fun filt hc =>
+        bind (ih.integer ((c.shift depth).push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) body)
+          (fun val hv => pure (integerGuarded op hc hv))))
+  intro values hv
+  exact huse (c.shift depth) (Backend.Alloy.Behavioral.Full.integerFold op values) (integerFold op values hv)
+
+theorem lowerIntegerCompare_pure (c : Expressions.Context n) (cmp : Backend.Alloy.Comparison)
+    (a d : IR.Behavioral.Expression.Integer k n) :
+    Success PartialPure (Expressions.lowerIntegerCompare b fuel next c cmp a d) := by
+  unfold Expressions.lowerIntegerCompare
+  split
+  · apply lowerFilteredFold_pure ih b fuel
+    intro sc lhs hl
+    exact bind (ih.integer sc _) (fun right hr =>
+      pure (predicate _ (ValuePure.pair lhs right hl hr) _ (fun _ h => (pure_compare _ _ _).mpr h)))
+  · split
+    · apply lowerFilteredFold_pure ih b fuel
+      intro sc rhs hr
+      exact bind (ih.integer sc _) (fun left hl =>
+        pure (predicate _ (ValuePure.pair left rhs hl hr) _ (fun _ h => (pure_compare _ _ _).mpr h)))
+    · exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
+        (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _
+          (fun _ h => (pure_compare _ _ _).mpr h))))
+
+theorem lowerIntegerCollectionEqual_pure (c : Expressions.Context n)
+    (a : IR.Behavioral.Expression.Integer k n) (d : IR.Behavioral.Expression.Collection k n) :
+    Success PartialPure (Expressions.lowerIntegerCollectionEqual b fuel next c a d) := by
+  unfold Expressions.lowerIntegerCollectionEqual
+  apply bind_any (Q := PartialPure)
+  intro aRange
+  apply bind_any (Q := PartialPure)
+  intro dEst
+  split
+  · apply lowerFilteredFold_pure ih b fuel
+    intro sc lhs hl
+    exact bind (ih.collection sc d) (fun right hr =>
+      pure (predicate _ (ValuePure.pair lhs right hl hr) _
+        (fun _ h => (pure_binary _ _ _).mpr ⟨(pure_binary _ _ _).mpr ⟨pure_mult _ _, pure_subset _ _⟩,
+          (pure_compare _ _ _).mpr ⟨h.1, .scalar _ _ _⟩⟩)))
+  · exact bind (ih.integer c a) (fun left hl => bind (ih.collection c d)
+      (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _
+        (fun _ h => (pure_binary _ _ _).mpr ⟨(pure_binary _ _ _).mpr ⟨pure_mult _ _, pure_subset _ _⟩,
+          (pure_compare _ _ _).mpr ⟨h.1, .scalar _ _ _⟩⟩))))
+
 theorem lowerStep_predicate (c : Expressions.Context n) (a : IR.Behavioral.Expression.Predicate k n) :
     Success PartialPure ((Expressions.lowerStep v b fuel next).predicate c a) := by
   cases a with
   | inhabited a => exact bind (ih.collection c a) (fun value hv =>
       pure (predicate value hv _ (fun _ _ => pure_mult _ _)))
-  | equal a d => exact bind (ih.collection c a) (fun left hl => bind (ih.collection c d)
-      (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _ (fun _ _ => pure_equal _ _))))
+  | equal a d =>
+    change Success PartialPure (match a with
+      | .integer a => match d with
+        | .integer d => Expressions.lowerIntegerCompare b fuel next c .eq a d
+        | _ => Expressions.lowerIntegerCollectionEqual b fuel next c a d
+      | _ => match d with
+        | .integer d => Expressions.lowerIntegerCollectionEqual b fuel next c d a
+        | _ => do return ((← next.collection c a).pair (← next.collection c d)).predicate (fun (x, y) => .equal x y))
+    split
+    · split
+      · exact lowerIntegerCompare_pure ih b fuel c .eq _ _
+      · exact lowerIntegerCollectionEqual_pure ih b fuel c _ _
+    · split
+      · exact lowerIntegerCollectionEqual_pure ih b fuel c _ _
+      · exact bind (ih.collection c _) (fun left hl => bind (ih.collection c _)
+          (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _ (fun _ _ => pure_equal _ _))))
   | subset a d => exact bind (ih.collection c a) (fun left hl => bind (ih.collection c d)
       (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _ (fun _ _ => pure_subset _ _))))
-  | integerEqual a d => exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
-      (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _
-        (fun _ h => (pure_compare _ _ _).mpr h))))
-  | less a d => exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
-      (fun right hr => pure (predicate _ (ValuePure.pair left right hl hr) _
-        (fun _ h => (pure_compare _ _ _).mpr h))))
+  | integerEqual a d => exact lowerIntegerCompare_pure ih b fuel c .eq a d
+  | less a d => exact lowerIntegerCompare_pure ih b fuel c .lt a d
 
 theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Expression.Integer k n) :
     Success (ValuePure IntegerPure) ((Expressions.lowerStep v b fuel next).integer c a) := by
@@ -320,16 +444,24 @@ theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Express
     intro estimate
     apply bind (Q := ValuePure IntegerPure) (ih.collection c a)
     intro value hv
-    apply SyntaxBuilt.pure
-    apply ValuePure.bind _ _ hv
-    intro relation _
-    apply ValuePure.bind _ _ (ValuePure.selections _ _ _)
-    intro heads _
-    apply ValuePure.guard _ _ _ (by simp)
-    apply integerFold
-    intro entry member
-    obtain ⟨r, _, rfl⟩ := List.mem_map.mp member
-    exact ValuePure.pure _ (.scalar _ _ _)
+    split
+    · apply SyntaxBuilt.pure
+      apply ValuePure.bind _ _ hv
+      intro relation _ g result member
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
+      rcases member with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact ⟨by simp, .literal 0⟩
+      · exact ⟨by simp, .scalar _ _ _⟩
+    · apply SyntaxBuilt.pure
+      apply ValuePure.bind _ _ hv
+      intro relation _
+      apply ValuePure.bind _ _ (ValuePure.selections _ _ _)
+      intro heads _
+      apply ValuePure.guard _ _ _ (by simp)
+      apply integerFold
+      intro entry member
+      obtain ⟨r, _, rfl⟩ := List.mem_map.mp member
+      exact ValuePure.pure _ (.scalar _ _ _)
   | extract a =>
     apply bind_any (Q := ValuePure IntegerPure)
     intro range
@@ -363,9 +495,25 @@ theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Express
     intro domains hd
     apply valueMapM _ _ hd
     intro relations
-    apply valueMapM _ _ (occurrenceChoices c.lexical.aliases _ _ (ValuePure.pure _ trivial))
+    apply valueMapM _ _ (foldOccurrenceChoices k c _ _ (ValuePure.pure _ trivial))
     intro occurrences
     apply bind (Q := ValuePure IntegerPure) (mapM _ occurrences (fun _ => ih.integer _ body))
+    intro values hv
+    exact pure (integerFold op values hv)
+  | filteredFold op domain filter body =>
+    apply bind_any (Q := ValuePure IntegerPure)
+    intro estimate
+    apply bind (Q := ValuePure IntegerPure) (ih.collection c domain)
+    intro domainVal hd
+    apply valueMapM _ _ hd
+    intro relation
+    apply valueMapM _ _ (selectionChecked (c.captureAliases estimate.values) relation estimate.budget)
+    intro members
+    apply bind (Q := ValuePure IntegerPure) (mapM _ members (fun entry =>
+      bind (ih.formula (c.push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) filter)
+        (fun filt hc =>
+          bind (ih.integer (c.push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) body)
+            (fun val hv => pure (integerGuarded op hc hv)))))
     intro values hv
     exact pure (integerFold op values hv)
   | ite cond a d => exact bind (ih.formula c cond) (fun cond hc => bind (ih.integer c a)

@@ -21,9 +21,9 @@ no Haskell code or fixtures are redistributed.
 
 | Source | Revision/profile | Role and license |
 | --- | --- | --- |
-| [Clafer Semantics](https://github.com/kbak/clafer-semantics/tree/4ea46577405174d39d3f20e39b4500c78484cd2c) | `4ea46577405174d39d3f20e39b4500c78484cd2c` | Installed Lake dependency; [MIT, Kacper Bak](https://github.com/kbak/clafer-semantics/blob/6d04d6c856a8b86fafa58ff8f9d8ddc898bbd0f4/LICENSE). The manifest retains this commit and its inherited dependencies. |
+| [Clafer Semantics](https://github.com/kbak/clafer-semantics/tree/540b3a70432def750157f655813e1cc7a2622177) | `540b3a70432def750157f655813e1cc7a2622177` (temporary PR #449 pin for Draft PR until merged to `main`) | Installed Lake dependency; [MIT, Kacper Bak](https://github.com/kbak/clafer-semantics/blob/6d04d6c856a8b86fafa58ff8f9d8ddc898bbd0f4/LICENSE). The manifest retains this commit and its inherited dependencies. |
 | [Haskell Clafer release](https://github.com/gsdlab/clafer/tree/dbc06d37ef23eb9186d1016e3bf678858621e92d) | `dbc06d37ef23eb9186d1016e3bf678858621e92d` | Structural and behavioral comparison/compiler/grammar baseline and release corpus; [MIT, GSD Lab and ISD Lab](https://github.com/gsdlab/clafer/blob/dbc06d37ef23eb9186d1016e3bf678858621e92d/LICENSE). External validation only. |
-| Lean and Mathlib | Upstream [toolchain](https://github.com/kbak/clafer-semantics/blob/4ea46577405174d39d3f20e39b4500c78484cd2c/lean-toolchain): `leanprover/lean4:v4.36.0`; [Mathlib revision](https://github.com/kbak/clafer-semantics/blob/4ea46577405174d39d3f20e39b4500c78484cd2c/lakefile.toml): `fc4f59e577feb1a4956671bc04ac18aaaf8cd842` | Selected toolchain and inherited Mathlib pin for the [build](build.md) |
+| Lean and Mathlib | Upstream [toolchain](https://github.com/kbak/clafer-semantics/blob/540b3a70432def750157f655813e1cc7a2622177/lean-toolchain): `leanprover/lean4:v4.36.0`; [Mathlib revision](https://github.com/kbak/clafer-semantics/blob/540b3a70432def750157f655813e1cc7a2622177/lakefile.toml): `fc4f59e577feb1a4956671bc04ac18aaaf8cd842` | Selected toolchain and inherited Mathlib pin for the [build](build.md) |
 | Alloy | 6.2.0, source `794226dd07b536fe35c5ca44b529417183cd629b`, Java 17+, SAT4J | External validation profile; upstream [runtime/hash/options](https://github.com/kbak/clafer-semantics/blob/bbf81e44beca6eb6c4ff3f0e87516b15be59676e/scripts/verification/alloy_runtime.py) and [bridge](https://github.com/kbak/clafer-semantics/blob/bbf81e44beca6eb6c4ff3f0e87516b15be59676e/scripts/verification/AlloyBridge.java) |
 | IntentBond | `7570ee2513e561384de5cd043903b8e190543bb4` | [Requirements pin](../requirements/intentbond.txt), including native Lean comment annotations |
 
@@ -157,7 +157,7 @@ not revived by this upgrade.
 ## Choco instance source
 
 The Lake dependency and the comparison tools use the same reviewed semantics
-revision. Its [default capture profile](https://github.com/kbak/clafer-semantics/blob/4ea46577405174d39d3f20e39b4500c78484cd2c/scripts/verification/compiler_profile.py)
+revision. Its [default capture profile](https://github.com/kbak/clafer-semantics/blob/540b3a70432def750157f655813e1cc7a2622177/scripts/verification/compiler_profile.py)
 identifies the 0.5.8 structural Haskell producer. The [nested-abstract guard](https://github.com/kbak/clafer-semantics/pull/210)
 classifies the two out-of-fragment [release models](choco-adapter.md#release-corpus)
 before the solver runs. The upstream 0.6.0 capture profile is opt-in.
@@ -1239,14 +1239,17 @@ extension is qualified separately with authored witnesses and exact Alloy runs.
 
 ## Unbounded k-induction and Z3 trace verification
 
-The installed semantics pin [`4ea46577`](https://github.com/kbak/clafer-semantics/commit/4ea46577405174d39d3f20e39b4500c78484cd2c)
+The installed semantics pin [`540b3a70`](https://github.com/kbak/clafer-semantics/commit/540b3a70432def750157f655813e1cc7a2622177)
+(temporary pin to [PR #449](https://github.com/kbak/clafer-semantics/pull/449) for this Draft PR until merged to `main`)
 includes the [unbounded `k`-induction and temporal tester formalization](https://github.com/kbak/clafer-semantics/pull/431),
 the [let-capture rewrite and equality-mode theorems](https://github.com/kbak/clafer-semantics/pull/435)
 (`Clafer/Behavioral/LetCapture.lean`),
 the [1-step guarded safety extension](https://github.com/kbak/clafer-semantics/pull/437)
 (`Clafer/Behavioral/TemporalTester.lean`, `Clafer/Behavioral/ModelVerification.lean`),
-and the [temporal per-parent capacity bounds and static-final chain theorems](https://github.com/kbak/clafer-semantics/pull/438)
-(`Clafer/Behavioral/CapacityBounds.lean`, `Clafer/Behavioral/CapacityPoolRestriction.lean`, `Clafer/Behavioral/LeafQuotient.lean`).
+the [temporal per-parent capacity bounds and static-final chain theorems](https://github.com/kbak/clafer-semantics/pull/438)
+(`Clafer/Behavioral/CapacityBounds.lean`, `Clafer/Behavioral/CapacityPoolRestriction.lean`, `Clafer/Behavioral/LeafQuotient.lean`),
+and the [filtered comprehension aggregate and D3 guarded-sum lowering formalization](https://github.com/kbak/clafer-semantics/pull/449)
+(`Clafer/Behavioral/FilteredAggregate.lean`).
 The update is strictly additive over the existing `Clafer.Behavioral` semantics,
 with unchanged Lean toolchain (`v4.36.0`), Mathlib (`fc4f59e577feb1a4956671bc04ac18aaaf8cd842`),
 and Haskell comparison profiles.

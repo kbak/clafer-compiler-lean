@@ -3,6 +3,7 @@ module
 public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsValuesPreservation
 public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsIntegerStep
 public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsFoldStep
+public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsFilteredFoldStep
 public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsPredicateStep
 public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsContextStep
 public import ClaferCompiler.Correctness.Behavioral.Full.ExpressionsCountStep
@@ -45,11 +46,13 @@ theorem lowerAt_preserves (model : ModelRows v b s τ σ labels) (fuel depth : N
       exact lowerStep_collection model ih hc bound vars success
     · intro n c ρ e t lets active hc a result range bound vars success
       exact integerStep_of_fold model ih hc
-        (fun _ _ _ _ _ bound vars success => foldStep model ih built hc bound vars success) bound vars success
+        (fun _ _ _ _ _ bound vars success => foldStep model ih built hc bound vars success)
+        (fun _ _ _ _ _ _ bound vars success => filteredFoldStep model ih built hc bound vars success)
+        bound vars success
     · intro n c ρ e t lets active hc a result estimates bound vars success
       exact lowerStep_collections ih hc bound vars success
     · intro n c ρ e t lets active hc a result bound vars success
-      exact predicateStep model ih hc bound vars success
+      exact predicateStep model ih built hc bound vars success
     · intro n c ρ e t lets active hc a result bound vars success
       cases a with
       | primitive a =>

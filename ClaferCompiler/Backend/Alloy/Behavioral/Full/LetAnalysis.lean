@@ -71,6 +71,8 @@ def varUsedStep (next : VarUsedPass k) : VarUsedPass k where
     | .binary _ a b => next.integer under idx a || next.integer under idx b
     | .negate a => next.integer under idx a
     | .fold _ ds a => next.collections under idx ds || next.integer under (idx + 1) a
+    | .filteredFold _ d f a =>
+        next.collection under idx d || next.formula under (idx + 1) f || next.integer under (idx + 1) a
     | .ite c a b =>
         next.formula under idx c || next.integer under idx a || next.integer under idx b
   collections under idx a := match a with

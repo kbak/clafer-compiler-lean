@@ -546,3 +546,84 @@ class BehavioralSourceComparisonTests(unittest.TestCase):
             mutated=copy.deepcopy(trace);change(mutated)
             with self.subTest(name=name), self.assertRaisesRegex(ValueError,'native trace decode failed'):
                 self.runtime.decode(work,mutated,name)
+
+    # [utest->req~compiler-behavioral-partial-lowering~1]
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_filtered_comprehension_aggregates(self):
+        vm_ids = [(1, 6, 0), (2, 2, 1), (3, 6, 0), (4, 2, 3),
+                  (5, 7, 0), (6, 4, 5), (7, 5, 5),
+                  (8, 7, 0), (9, 4, 8), (10, 5, 8)]
+        vm_live = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]
+        vm_refs = [[[5, 7, 1], [5, 10, 1]]]
+        vm_supers = {6: 1, 7: 3}
+        vm_sum_source = (
+            'abstract Server\n'
+            '  ram -> int\n'
+            '  [sum v : VM where v.host = this | v.ram <= ram]\n'
+            'abstract VM\n'
+            '  ram -> int\n'
+            '  host -> Server\n'
+            's : Server 2..2\n'
+            'v : VM 2..2\n'
+        )
+        vm_prod_source = vm_sum_source.replace(
+            '[sum v : VM where v.host = this | v.ram <= ram]',
+            '[product v : VM where v.host = this | v.ram = ram]'
+        )
+        rows = [
+            # 1. Encapsulated VM-packing (s1 has v1=2 + v2=3 = 5; s2 has empty set = 0 <= 0)
+            ('vm-packing-sat', 'satisfied',
+             case(vm_sum_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 5, 4: 0, 6: 2, 9: 3}], interval=(0, 5), width=5, supers=vm_supers)),
+            ('vm-packing-unsat', 'violated',
+             case(vm_sum_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 4, 4: 0, 6: 2, 9: 3}], interval=(0, 5), width=5, supers=vm_supers)),
+            # 2. Filtered product: s1 has v1=2 * v2=3 = 6; s2 empty filtered set -> 1
+            ('filtered-product-sat', 'satisfied',
+             case(vm_prod_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 6, 4: 1, 6: 2, 9: 3}], interval=(0, 6), width=7, supers=vm_supers)),
+            ('filtered-product-empty-wrong', 'violated',
+             case(vm_prod_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 6, 4: 0, 6: 2, 9: 3}], interval=(0, 6), width=7, supers=vm_supers)),
+            # 3. Non-strict body definedness: x2 is dead at t=1 (sum v undefined), filtered out by `some v.dref`
+            ('filtered-skip-undefined-body-sum', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where some v.dref | sum v = 2))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-skip-undefined-body-product', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (product v : xs where some v.dref | sum v = 2))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=5)),
+            ('filtered-selected-undefined-body', 'undefined',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where no v.dref | sum v = 0))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            # 4. Empty filtered set with undefined body on filtered-out elements -> sum = 0, product = 1
+            ('filtered-empty-selection-sum', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where some v.dref && no v.dref | sum v = 0))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-empty-selection-product', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (product v : xs where some v.dref && no v.dref | sum v = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=5)),
+            # 5. D3-strict filter definedness: undefined filter invalidates aggregate even with total body `1`
+            ('filtered-undefined-filter', 'undefined',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where sum v = 2 | 1 = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-undefined-filter-assertion', 'satisfied',
+             case('x -> int *\nassert [initially (let xs = x in X (sum v : xs where sum v = 2 | 1 = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4, query=dict(kind='check', assertion=0))),
+        ]
+        def compare(row):
+            name, expected, candidate = row
+            return name, expected, self.runtime.compare(candidate, self.output / ('filtered-' + name))
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            results = list(pool.map(compare, rows))
+        for name, expected, result in results:
+            with self.subTest(name=name):
+                self.assertEqual(result, dict(status='complete', source=expected,
+                    target='sat' if expected == 'satisfied' else 'bounded_unsat', directions=[]))
+        bs.oracle.write(self.output / 'filtered-aggregate-results.json', results)

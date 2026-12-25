@@ -214,9 +214,13 @@ theorem lowerStep_collection (hm : ModelRows v b s τ σ labels)
     cases bound with
     | ofType body =>
       cases ha : next.collection c a with
-      | error err => simp [lowerStep, bind, Except.bind, pure, Except.pure, ha] at success
+      | error err =>
+        change ((next.collection c a).map fun value => value.map fun x => .inter x (pool v d)) = .ok result at success
+        simp [Except.map, ha] at success
       | ok value =>
-        have eq : value.map (fun x => .inter x (pool v d)) = result := by simpa [lowerStep, bind, Except.bind, pure, Except.pure, ha] using success
+        have eq : value.map (fun x => .inter x (pool v d)) = result := by
+          change ((next.collection c a).map fun value => value.map fun x => .inter x (pool v d)) = .ok result at success
+          simpa [Except.map, ha] using success
         subst result
         apply CollectionObservation.map
           (ih.collection hc a value _ body
