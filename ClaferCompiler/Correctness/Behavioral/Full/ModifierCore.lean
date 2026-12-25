@@ -127,7 +127,7 @@ theorem result_agrees (r : Request k)
   rw [sourceResult_iff, sourceResult_iff, sourceModel_satisfies, sourceModel_satisfies]
   have cmd : SourceCommand (lower r) completeIntegers (completeTrace r.model.structural p source) =
       SourceCommand r completeIntegers (completeTrace r.model.structural p source) := by
-    cases h : r.command <;> simp [SourceCommand, lower, h]
+    cases h : r.command <;> simp only [SourceCommand, lower, h]; rfl
   rw [cmd]
   apply and_congr _ Iff.rfl
   change (_ ∧ _ ∧ ∀ a ∈ r.model.constraints ++ _, _) ↔ _

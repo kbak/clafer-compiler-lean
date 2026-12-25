@@ -137,8 +137,8 @@ theorem integerGuarded (op : IR.BehavioralArithmetic.Fold)
   intro g x member
   rcases List.mem_cons.mp member with eq | member
   · cases eq
-    exact ⟨by simpa using And.intro hc.2.2.2 hc.2.1, .literal _⟩
-  · exact ValuePure.guard body _ hb ((pure_binary _ _ _).mpr ⟨hc.2.2.2, hc.2.1⟩) g x member
+    exact ⟨by simpa using And.intro hc.2.2.2 hc.1, .literal _⟩
+  · exact ValuePure.guard body _ hb ((pure_binary _ _ _).mpr ⟨hc.2.2.2, hc.1⟩) g x member
 
 theorem extreme (op : IR.Behavioral.Primitive.Extreme) (r : IR.Expr.Interval)
     (ha : GuardPure a) : GuardPure (collectionExtreme op r a) := by

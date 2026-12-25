@@ -59,14 +59,14 @@ def integerFold (op : IR.BehavioralArithmetic.Fold)
 -- [impl->req~compiler-behavioral-partial-lowering~1]
 /-- Non-strict guarded term for filtered comprehension aggregates:
 requires `cond.defined` unconditionally; evaluates `body` only when
-`cond.truth.positive` holds; emits neutral `0` (`sum`) or `1` (`product`)
-without imposing `body`'s domain when `¬ cond.truth.positive`. -/
+`cond.truth.raw` holds; emits neutral `0` (`sum`) or `1` (`product`)
+without imposing `body`'s domain when `¬ cond.truth.raw`. -/
 def integerGuarded (op : IR.BehavioralArithmetic.Fold)
     (cond : Partial.Translation) (body : Value Temporal.Integer) : Value Temporal.Integer :=
   let idVal : Temporal.Integer := .literal (if op == .sum then 0 else 1)
-  let selected := Value.guard (.binary .conj cond.defined cond.truth.positive) body
+  let selected := Value.guard (.binary .conj cond.defined cond.truth.raw) body
   let skipped : Temporal.Formula × Temporal.Integer :=
-    (.binary .conj cond.defined (.unary .neg cond.truth.positive), idVal)
+    (.binary .conj cond.defined (.unary .neg cond.truth.raw), idVal)
   ⟨skipped :: selected.cases⟩
 
 end ClaferCompiler.Backend.Alloy.Behavioral.Full

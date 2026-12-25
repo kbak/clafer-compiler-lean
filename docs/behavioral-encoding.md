@@ -139,8 +139,10 @@ profile qualification. Independent semantic review remains an acceptance gate.
 `Backend.Alloy.Behavioral.Full.compile` accepts `Full.Request`, explicit
 identity/declaration scopes, an integer observation interval, bitwidth, trace
 step limits and traversal fuel. It compiles constraints, effective inherited
-modifiers and the selected run scenario or assertion into the same checked
-independent target. Every source branch passes range analysis before lowering;
+modifiers and the selected run scenario, single assertion (`check`) or
+conjunction-first assertion batch (`checkAll`) into the same checked
+independent target. Every source branch — including every assertion selected by
+`checkAll` at the shared bitwidth — passes range analysis before lowering;
 exhausted traversal fuel returns an unsupported diagnostic.
 
 The full schema uses disjoint concrete direct-type pools and derives inherited
@@ -153,26 +155,43 @@ the entire trace.
 
 `Backend.Alloy.Behavioral.Full.StaticFinality` specializes the full schema and
 modifier lowering for statically immutable declarations without altering the
-signature or field layout. `staticChainTable` / `staticChain` computes a
-memoized bounded least fixed point corresponding to upstream
+signature or field layout. `minInitLiveTable` / `minInitLive` computes a
+conservative bounded lower bound on distinct live instances at `t = 0` from the
+synthetic root, mandatory or effectively `initial` children (disjoint across
+distinct parents under fixed-parent semantics), and sums over direct subtypes
+(disjoint under acyclic single inheritance), clamped at `maxScope + 1` when
+finite scope caps are supplied. `Full.scopeCaps` (defined in `Compile.lean`) maps each non-primitive
+declaration to `min b.objects (declaredScope v b d).size` (and `none` for the
+infinite integer declaration). `staticChainTable` / `staticChain` computes a
+memoized bounded least fixed point generalizing upstream
 `Clafer.Behavioral.CapacityBounds.StaticFinalChain`:
-the synthetic root, effectively `final` children of statically final parents,
-and abstract declarations whose concrete subtypes are all statically final.
-When every concrete non-primitive declaration lies in a static chain
+the synthetic root, effectively `final` children of statically live parents,
+pigeonhole-saturated mandatory children (`card.low ≥ 1`, `minInitLive parent ≥ 1`,
+and `scopeCap d ≤ minInitLive parent * card.low`) of statically live parents,
+and abstract declarations whose concrete subtypes are all statically live.
+When every concrete non-primitive declaration lies in a statically live chain
 (`allStatic`), `schemaFor` emits the live-membership field non-`var`; in mixed
 models with concrete non-root static declarations, `staticLivenessFacts` emits
 one quantifier-free invariant `always ((staticPool & live) = (staticPool & live'))`
 over the flat union of their concrete direct pools (`staticPool`).
-Non-primitive object reference fields whose head pool is statically final and
+Non-primitive object reference fields whose head pool is statically live and
 effectively `final` or `finalref` (`staticRefField`) are emitted non-`var` in
-`schemaFor`. `compiledObligations` omits heads-stability `letSet` expansions
-for `staticChain` declarations and reference-stability expansions when a
-declaration has no reference owner or its owner's field is non-`var`.
-`initial`, `finaltarget`, dynamic `final` children under non-static parents,
-integer-target scalar references (which share the mutable scalar field), and
-explicit core erasure (`IR.Behavioral.ModifierLowering.lower`) remain
-unchanged. `Driver.BehavioralSourceTrace.decode` validates trace metadata
-against `schemaFor`.
+`schemaFor`. Statically live declarations carrying effective `final` or
+`finalref` whose reference owner targets integers (`staticIntRefDecl`) retain
+the shared mutable scalar field in `schemaFor` and instead emit one
+quantifier-free invariant `staticIntRefFacts` fixing scalar values on the live
+heads of their concrete direct pools (`staticIntRefPool & live`), leaving
+hidden scalar values on never-live occurrences unconstrained.
+`compiledObligations` omits heads-stability `letSet` expansions for
+`staticChain` declarations and reference-stability expansions when a
+declaration has no reference owner, its object-reference owner field is
+non-`var`, or it is covered by `staticIntRefFacts`.
+`initial`, `finaltarget`, dynamic `final`/`finalref` declarations under
+non-static parents, unsaturated mandatory children, and explicit core erasure
+(`IR.Behavioral.ModifierLowering.lower`) remain unchanged.
+`Driver.BehavioralSourceTrace.decode` validates trace metadata against
+`schemaFor` (accepting optional `Bounds` to reconstruct scope-derived static
+finality).
 
 Primitive integers have the source carrier `Int`, with the full mathematical
 integer extent at every time. A finite target observes bounded integer literals,
@@ -188,8 +207,8 @@ strict conditional branches, singleton extraction, implicit sum coercion
 (including `integerCoerceSingleton` when `budget ≤ 1`), empty
 extrema, repeated fold occurrences, and filtered comprehension aggregates
 (`filteredFold`). Filtered comprehensions enforce D3-strict filter definedness
-across all domain members while guarding body definedness by positive filter
-truth and emitting neutral `0` (`sum`) or `1` (`product`) on filtered-out
+across all domain members while guarding body definedness by raw value-barrier
+filter truth and emitting neutral `0` (`sum`) or `1` (`product`) on filtered-out
 elements via `integerGuarded`. In predicate positions (`compare` and scalar
 `equal`) and closed integer declaration initializers (`Atom.equalClosed` with an
 integer RHS via `lowerEqualClosedInteger`), `lowerFilteredFold` lowers the
@@ -241,7 +260,11 @@ truth. Parent cancellation and inactive birth/end anchors introduce no operand
 domain obligation. Within the active parent interval, temporal operands retain
 the original strict domain even after a truth witness. `check` negates the whole
 attached property classically, so an undefined property is a counterexample;
-this differs from a source negation, which also requires definedness.
+`checkAll` conjoins the complete interpreted attached properties of the selected
+assertions (yielding `Formula.truth` for the empty batch `[]`) and negates that
+conjunction classically, preserving strict definedness and parent cancellation
+across mixed root and nested owners. Both differ from a source negation, which
+also requires definedness.
 
 ## Full-profile proof components
 
@@ -284,16 +307,26 @@ connects fuel-bounded occurrence checking to `VarsOk*`,
 `Ranges.CollectionBound.lower` establishes `minBudget` lower bounds, and
 `FormulaObservation.letBind` / `FormulaObservation.singletonCapture` connect
 the emitted native Alloy `let` and single-quantifier capture (including
-`knownTrue` definedness elision) to the source `Formula.letSet` semantics. `staticChain_sound` connects the executable
-fixed point to upstream `Clafer.Behavioral.CapacityBounds.StaticFinalChain`;
-`compiled_modifiers_sound`, `compiled_modifiers_complete`,
-`encode_declarations_schemaFor` and `staticLivenessFacts_complete` (using
-upstream `staticFinalChain_always_live`) prove that omitting redundant lowered
-`final`/`finalref` obligations and marking statically immutable fields non-`var`
-preserves both full soundness and bounded completeness. `modifiers_source`
+`knownTrue` definedness elision) to the source `Formula.letSet` semantics.
+`staticChain_sound` connects the unbounded fixed point to upstream
+`Clafer.Behavioral.CapacityBounds.StaticFinalChain`; `sourceBoundsFits_withinScope`,
+`minInitLive_sound` (using upstream `CapacityBounds.exists_initial_parents_of_parent_set`),
+`pigeonhole_saturated_always_live` (using `CapacityBounds` per-parent disjointness
+and lower-multiplicity bounds), and `staticChain_always_live` prove trace-wide
+permanence for both `final` chains and pigeonhole-saturated mandatory children
+under `SourceBoundsFits`. `compiled_modifiers_sound`, `compiled_modifiers_complete`,
+`encode_declarations_schemaFor`, `staticLivenessFacts_complete`, and
+`staticIntRefFacts_complete` prove that omitting redundant lowered
+`final`/`finalref` obligations, marking statically immutable fields non-`var`,
+and enforcing static integer-target reference stability on `staticIntRefPool & live`
+preserve both full soundness and bounded completeness. `modifiers_source`
 retains the unoptimized contract for explicit core erasure.
 `command_source` distinguishes classical failure of the whole asserted property
-from strict source negation.
+(or batch conjunction for `checkAll`) from strict source negation.
+`sourceResult_checkAll_iff`, `sourceResult_checkAll_nil` and
+`sourceResult_checkAll_singleton` characterize batch counterexamples directly;
+`SemanticsBridge.Behavioral.Properties.assertions_failure` links batch
+counterexamples to universal assertion conjunction.
 
 `Full.compiled_sound` composes these results: successful compilation and actual
 target satisfaction yield checked decoding and `SourceResult` on the completed
@@ -312,18 +345,30 @@ realization with `ObservesCompletion` data equations. The proved
 `ObservesCompletion.valid` and `sourceResult` transport its structure and query
 meaning to completion; neither completed validity nor formula agreement is
 assumed from the caller. Unused source identities need not be enumerated.
+The explicit batch corollaries `compiled_checkAll_sound`,
+`compiled_checkAll_complete`, `compiled_checkAll_complete_observed`,
+`compiled_checkAll_unsat_implies_each`,
+`compiled_checkAll_unsat_implies_each_observed`, `compiled_checkAll_of_single`
+and `compiled_checkAll_unsat_implies_single_unsat` prove that batch UNSAT rules
+out every fitting counterexample (and every single-assertion target witness at
+the same bounds and fuel) for every assertion in the batch, while any fitting
+counterexample to any batched assertion yields a satisfying batch target.
 
 `TargetDefined.formula_defined` and the actual lowering's `CountFree.lowerAt`
 certificate derive arithmetic totality from the checked target syntax, even in
 inactive alternatives. This permits an undefined source assertion to yield a
 defined target counterexample. `frontend_sound` and `frontend_complete` compose
 the full compiler with successful source elaboration;
-`frontend_complete_observed` retains the original source carrier. `elaborate_source` retains
-every authored and generated header derivation; `check_model` and `run_model`
-identify the model in actual frontend requests. `check_source` preserves the
-assertion index and `run_source` preserves every scenario body, span and attachment
-in order through the existing list traversal. Source declaration binding
-supplies the implicit primitive integer declaration even for an empty model.
+`frontend_complete_observed` retains the original source carrier, and
+`frontend_checkAll_sound`, `frontend_checkAll_complete_observed` and
+`frontend_checkAll_unsat_implies_each_observed` specialize them to `e.checkAll`.
+`elaborate_source` retains every authored and generated header derivation;
+`check_model`, `checkAll_model`, `checkBatch_model` and `run_model` identify
+the model in actual frontend requests. `check_source`, `checkAll_source` and
+`checkBatch_source` preserve the selected assertion index/indices and
+`run_source` preserves every scenario body, span and attachment in order through
+the existing list traversal. Source declaration binding supplies the implicit
+primitive integer declaration even for an empty model.
 
 The full-profile Analyzer fixtures in `BehavioralFullNative`,
 `BehavioralFullExpressionsNative`, `BehavioralFullPatternsNative`,

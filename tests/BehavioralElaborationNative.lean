@@ -344,6 +344,34 @@ def documents : IO Unit := do
   | .check i => unless i.val == 0 do fail "wrong assertion selected"
   | _ => fail "assertion turned into run/source negation"
   let .error _ := e.check 2 | fail "invalid assertion index accepted"
+  let checkAll := e.checkAll
+  unless checkAll.model.constraints.length == 3 && checkAll.model.assertions.length == 2 do
+    fail "checkAll changed model inventory"
+  match checkAll.command with
+  | .checkAll indices =>
+    unless indices.map Fin.val == [0, 1] do fail "checkAll assertion order"
+  | _ => fail "checkAll command shape"
+  let .ok reordered := e.checkBatch [1, 0] | fail "checkBatch reorder"
+  match reordered.command with
+  | .checkAll indices =>
+    unless indices.map Fin.val == [1, 0] do fail "checkBatch reorder order"
+  | _ => fail "checkBatch reorder command shape"
+  let .ok subset := e.checkBatch [1] | fail "checkBatch subset"
+  match subset.command with
+  | .checkAll indices =>
+    unless indices.map Fin.val == [1] do fail "checkBatch subset indices"
+  | _ => fail "checkBatch subset command shape"
+  let .ok duplicate := e.checkBatch [0, 0] | fail "checkBatch duplicate"
+  match duplicate.command with
+  | .checkAll indices =>
+    unless indices.map Fin.val == [0, 0] do fail "checkBatch duplicate indices"
+  | _ => fail "checkBatch duplicate command shape"
+  let .ok emptyBatch := e.checkBatch [] | fail "checkBatch empty"
+  match emptyBatch.command with
+  | .checkAll [] => pure ()
+  | _ => fail "empty checkBatch command shape"
+  let .error d := e.checkBatch [0, 2] | fail "invalid checkBatch index accepted"
+  unless d.code == "behavioral.assertion-index" do fail "checkBatch diagnostic"
   let .ok scenario := parseBehavioral IR.BehavioralStructural.profile "scenario.cfr" "[initially (start --> finish)]\n"
     | fail "scenario parse"
   let .ok run := e.run [⟨owner, scenario⟩] | fail "scenario binding"

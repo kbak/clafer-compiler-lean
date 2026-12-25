@@ -61,7 +61,7 @@ theorem formulaObservation_observed {U : Type} (m : Clafer.Behavioral.Structural
       τ SemanticsBridge.Behavioral.Expression.observation a ρ t x := by
   classical
   unfold Clafer.Behavioral.FilteredAggregate.formulaObservation
-  simp only [observed_formula_defined, observed_formula_denote_aux]
+  simp only [observed_formula_defined, observed_formula_raw]
 
 theorem condition_observed {U : Type} (m : Clafer.Behavioral.Structural.Core k)
     (τ : Clafer.Behavioral.Trace (Fin k) U) (a : SemanticsBridge.Behavioral.Expression.Meaning U n)
@@ -389,7 +389,7 @@ theorem formulaObservation {a : SemanticsBridge.Behavioral.Expression.Meaning (C
   classical
   unfold Clafer.Behavioral.FilteredAggregate.formulaObservation
   rw [push_singleton]
-  simp only [ha.defined, ha.denote]
+  simp only [ha.defined, ha.raw]
 
 theorem domain_canonical
     {d : SemanticsBridge.Behavioral.Expression.Observed (Completion o) (Set (Completion o)) n}

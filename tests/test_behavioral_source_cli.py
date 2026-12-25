@@ -91,6 +91,70 @@ class BehavioralSourceCLITests(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout), (2, b''))
             self.assertEqual(json.loads(result.stderr)['code'], code)
 
+    # [utest->req~compiler-behavioral-property-commands~1]
+    def test_check_all_batch_selection_and_arguments(self):
+        source = 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n'
+        checked = self.product(source=source, b=bounds(3), extra=['--check-all'])
+        self.assertEqual(checked['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertIn('\ncheck {', checked['alloy'])
+        self.assertEqual(checked['constraints'], [])
+        self.assertEqual(checked['scenario'], [])
+        self.assertEqual(len(checked['assertions']), 2)
+        self.assertEqual(self.product(source=source, b=bounds(3), extra=['--check-all'])['alloy'],
+                         checked['alloy'])
+        # Empty assertion list yields the vacuous batch check.
+        empty = self.product(source='P\n  A ?\n', b=bounds(3), extra=['--check-all'])
+        self.assertEqual(empty['command'], {'kind': 'checkAll', 'assertions': []})
+        self.assertIn('\ncheck { ( no none ) }', empty['alloy'])
+        # --check-all before --diagnostics json still emits JSON diagnostics on errors.
+        (self.work / 'model.cfr').write_text(source)
+        (self.work / 'bounds.json').write_text(json.dumps(bounds(3)))
+        flag_first = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                '--output', '-', '--check-all', '--assertion', '0',
+                                '--diagnostics', 'json'])
+        self.assertEqual((flag_first.returncode, flag_first.stdout), (2, b''))
+        self.assertEqual(json.loads(flag_first.stderr)['code'], 'cli.arguments')
+        # Trailing unknown flag reports "unknown option" (not "missing option value").
+        trailing_bogus = self.compile(extra=['--check-all', '--bogus'])
+        self.assertEqual((trailing_bogus.returncode, trailing_bogus.stdout), (2, b''))
+        trailing_diag = json.loads(trailing_bogus.stderr)
+        self.assertEqual(trailing_diag['code'], 'cli.arguments')
+        self.assertEqual(trailing_diag['message'], 'unknown option')
+        # Unknown flag before --diagnostics json still emits valid JSON diagnostics.
+        bogus_first = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                 '--output', '-', '--bogus', '--diagnostics', 'json'])
+        self.assertEqual((bogus_first.returncode, bogus_first.stdout), (2, b''))
+        bogus_diag = json.loads(bogus_first.stderr)
+        self.assertEqual(bogus_diag['code'], 'cli.arguments')
+        self.assertEqual(bogus_diag['message'], 'unknown option')
+        # Mutual exclusion, duplicates, and command/format restrictions.
+        for extra in [['--check-all', '--assertion', '0'],
+                      ['--check-all', '--scenario', 'scenario.cfr'],
+                      ['--check-all', '--owner', '1'],
+                      ['--check-all', '--check-all']]:
+            result = self.compile(extra=extra)
+            self.assertEqual((result.returncode, result.stdout), (2, b''), result.stderr)
+            self.assertEqual(json.loads(result.stderr)['code'], 'cli.arguments')
+        rich_b = bounds(3)
+        rich_b['profile'] = 'behavioral-rich-core/1'
+        for fmt in ('rich', 'rich-json'):
+            result = self.compile(source=source, b=rich_b, extra=['--check-all', '--format', fmt])
+            self.assertEqual((result.returncode, result.stdout), (2, b''), result.stderr)
+            self.assertEqual(json.loads(result.stderr)['code'], 'cli.arguments')
+        for command in ['compile-ir', 'compile-source', 'compile-behavioral-ir', 'compile-behavioral-explicit']:
+            result = self.call([command, 'model.cfr', '--bounds', 'bounds.json', '--output', '-',
+                                '--check-all', '--diagnostics', 'json'])
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(json.loads(result.stderr)['code'], 'cli.arguments')
+        # Range admission failures inside a batch attribute to the failing assertion's span.
+        overflow = 'P\r\n  r -> int\r\nassert [some P]\r\nassert [P.r * P.r = 0]\r\n'
+        result = self.compile(source=overflow, b=bounds(3, low=-2, high=2, width=3), extra=['--check-all'])
+        self.assertEqual((result.returncode, result.stdout), (3, b''), result.stderr)
+        diagnostic = json.loads(result.stderr)
+        self.assertEqual(diagnostic['primary']['kind'], 'source')
+        self.assertEqual(diagnostic['primary']['file'], 'model.cfr')
+        self.assertEqual(diagnostic['primary']['line'], 4)
+
     # [utest->req~compiler-behavioral-elaboration~1]
     def test_root_property_attachments(self):
         source = 'P\n  A\n    [X (root = this.parent.parent)]\n    assert [X (this.parent = root.P)]\n'
@@ -152,13 +216,12 @@ class BehavioralSourceCLITests(unittest.TestCase):
         # Total body definedness collapses to truth instead of duplicating native Alloy let.
         simple_let = self.product(source='A ?\n[let a = A in some a]\n', b=bounds(2))
         self.assertEqual(simple_let['alloy'].count('( let '), 1)
-        # Guaranteed-singleton temporal let (explicit, finalref/final scalar modifiers,
+        # Guaranteed-singleton temporal let (explicit, dynamic finalref scalar modifier,
         # chained lets, quantified singleton captures, and G-wrapped root singletons) uses
         # single-quantifier capture with no Value.capture blowup even across wide integer ranges.
         wide = bounds(3, objects=8, width=5, low=-15, high=15, steps=3)
         for source in [
             'Car\n  finalref speed -> int\n',
-            'final Car\n  final speed -> int\n',
             'Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n',
             'Car\n  speed -> int\n  [let s = speed.dref in let t = s in X (speed.dref = t)]\n',
             'Car\n  speed -> int\n  [let x = speed in let y = x.dref in X (speed.dref = y)]\n',
@@ -169,6 +232,30 @@ class BehavioralSourceCLITests(unittest.TestCase):
                 product = self.product(source=source, b=wide)
                 self.assertIn('( some ', product['alloy'])
                 self.assertLess(len(product['alloy']), 50_000)
+        # Statically live final/finalref scalar references eliminate letSet capture
+        # altogether in favor of one quantifier-free staticIntRefFacts invariant.
+        static_scalar = self.product(source='final Car\n  final speed -> int\n', b=wide)
+        self.assertNotIn('( some ', static_scalar['alloy'])
+        self.assertIn("( ( cc3 ) ' )", static_scalar['alloy'])
+        self.assertLess(len(static_scalar['alloy']), 50_000)
+        # Pigeonhole-saturated mandatory children become statically live without
+        # changing schema layout; adding scope slack keeps them dynamic.
+        xor_src = 'final Vehicle 2..2\n  xor phase\n    Idle\n    Running\n'
+        sat_b = dict(version='clafer-behavioral-bounds/2', profile=PROFILE,
+                     objects=9, bitwidth=4, minSteps=2, maxSteps=2,
+                     declarations=[dict(id=0, size=1, exact=False),
+                                   dict(id=1, size=2, exact=False),
+                                   dict(id=2, size=2, exact=False),
+                                   dict(id=3, size=2, exact=False),
+                                   dict(id=4, size=2, exact=False)],
+                     integers=dict(lower=0, upper=1))
+        slack_b = copy.deepcopy(sat_b)
+        slack_b['objects'] = 10
+        slack_b['declarations'][2]['size'] = 3
+        sat_prod = self.product(source=xor_src, b=sat_b)
+        slack_prod = self.product(source=xor_src, b=slack_b)
+        self.assertIn('( ( ( none ) + ( cc8 ) ) + ( cc12 ) )', sat_prod['alloy'])
+        self.assertNotIn('( ( ( none ) + ( cc8 ) ) + ( cc12 ) )', slack_prod['alloy'])
         # G over a total singleton capture elides the redundant definedness always/exists wrapper.
         always_root = self.product(
             source='Car\n  speed -> int\n[G (let s = Car.speed.dref in X (Car.speed.dref = s))]\n',

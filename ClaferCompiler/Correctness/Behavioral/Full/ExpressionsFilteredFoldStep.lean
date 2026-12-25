@@ -19,41 +19,42 @@ theorem guarded_meaning {w : Nat} (op : IR.BehavioralArithmetic.Fold)
     {cond : Backend.Alloy.Behavioral.Partial.Translation} {body : Value Integer}
     (hc : Partial.Built cond) (hb : Full.Value.Built body) (n : Integer) :
     Full.Value.Meaning s w τ e t (integerGuarded op cond body) n lets ↔
-      (cond.defined.Holds s w τ e t lets ∧ ¬ cond.truth.positive.Holds s w τ e t lets ∧
+      (cond.defined.Holds s w τ e t lets ∧ ¬ cond.truth.raw.Holds s w τ e t lets ∧
         n = .literal (IntegerFold.initial op)) ∨
-      (cond.defined.Holds s w τ e t lets ∧ cond.truth.positive.Holds s w τ e t lets ∧
+      (cond.defined.Holds s w τ e t lets ∧ cond.truth.raw.Holds s w τ e t lets ∧
         Full.Value.Meaning s w τ e t body n lets) := by
   unfold integerGuarded Full.Value.Meaning
   constructor
   · rintro ⟨g, member, holds⟩
     rcases List.mem_cons.mp member with eq | member
     · cases eq
-      rw [Encoding.holds_and hc.defined (.unary .neg hc.truth.positive),
-        Encoding.holds_neg hc.truth.positive] at holds
+      rw [Encoding.holds_and hc.defined (.unary .neg hc.truth.raw),
+        Encoding.holds_neg hc.truth.raw] at holds
       exact Or.inl ⟨holds.1, holds.2, rfl⟩
     · have hguard : Full.Value.Meaning s w τ e t
-          (Value.guard (.binary .conj cond.defined cond.truth.positive) body) n lets :=
+          (Value.guard (.binary .conj cond.defined cond.truth.raw) body) n lets :=
         ⟨g, member, holds⟩
-      rw [Full.Value.guard_meaning _ body (.binary .conj hc.defined hc.truth.positive) hb,
-        Encoding.holds_and hc.defined hc.truth.positive] at hguard
+      rw [Full.Value.guard_meaning _ body (.binary .conj hc.defined hc.truth.raw) hb,
+        Encoding.holds_and hc.defined hc.truth.raw] at hguard
       exact Or.inr ⟨hguard.1.1, hguard.1.2, hguard.2⟩
   · rintro (⟨hdef, hnpos, rfl⟩ | ⟨hdef, hpos, hm⟩)
-    · refine ⟨.binary .conj cond.defined (.unary .neg cond.truth.positive),
+    · refine ⟨.binary .conj cond.defined (.unary .neg cond.truth.raw),
         List.mem_cons_self, ?_⟩
-      rw [Encoding.holds_and hc.defined (.unary .neg hc.truth.positive),
-        Encoding.holds_neg hc.truth.positive]
+      rw [Encoding.holds_and hc.defined (.unary .neg hc.truth.raw),
+        Encoding.holds_neg hc.truth.raw]
       exact ⟨hdef, hnpos⟩
     · have hguard : Full.Value.Meaning s w τ e t
-          (Value.guard (.binary .conj cond.defined cond.truth.positive) body) n lets :=
-        (Full.Value.guard_meaning _ body (.binary .conj hc.defined hc.truth.positive) hb).mpr
-          ⟨(Encoding.holds_and hc.defined hc.truth.positive).mpr ⟨hdef, hpos⟩, hm⟩
+          (Value.guard (.binary .conj cond.defined cond.truth.raw) body) n lets :=
+        (Full.Value.guard_meaning _ body (.binary .conj hc.defined hc.truth.raw) hb).mpr
+          ⟨(Encoding.holds_and hc.defined hc.truth.raw).mpr ⟨hdef, hpos⟩, hm⟩
       obtain ⟨g, member, holds⟩ := hguard
       exact ⟨g, List.mem_cons_of_mem _ member, holds⟩
 
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 /-- Guarded lowering preserves non-strict filtered terms: `cond` is required
-strictly, while `body` is observed only when `cond` holds positively; otherwise
-the neutral fold identity is emitted without inspecting `body`'s domain. -/
+strictly, while `body` is observed only when `cond` holds under raw
+value-barrier truth; otherwise the neutral fold identity is emitted without
+inspecting `body`'s domain. -/
 theorem guarded_observation {U : Type} {w : Nat}
     {σ : Clafer.Behavioral.Trace (Fin k) U} {ρ : Clafer.Behavioral.Environment U n} {x : U}
     {f : SemanticsBridge.Behavioral.Expression.Meaning U (n + 1)}
@@ -78,15 +79,15 @@ theorem guarded_observation {U : Type} {w : Nat}
       ⟨hdef, hnpos, rfl⟩ | ⟨hdef, hpos, hbody⟩
     · have hfdef : f.Defined σ SemanticsBridge.Behavioral.Expression.observation (ρ.push {x}) t :=
         hc.defined.mp hdef
-      have hfnpos : ¬ f.denote σ SemanticsBridge.Behavioral.Expression.observation.canonical true
-          (ρ.push {x}) t := fun h => hnpos ((hc.positive hfdef).mpr h)
+      have hfnpos : ¬ f.raw σ SemanticsBridge.Behavioral.Expression.observation.canonical
+          (ρ.push {x}) t := fun h => hnpos ((hc.raw hfdef).mpr h)
       refine ⟨IntegerFold.initial op, ?_, .literal _, (Backend.Alloy.boundedInt_some_iff w _).mpr fitId⟩
       unfold Clafer.Behavioral.FilteredAggregate.formulaObservation
       simp only [ite_eq_left hfdef, Clafer.Behavioral.FilteredAggregate.guardedTerm_some_false _ hfnpos, idEq]
     · have hfdef : f.Defined σ SemanticsBridge.Behavioral.Expression.observation (ρ.push {x}) t :=
         hc.defined.mp hdef
-      have hfpos : f.denote σ SemanticsBridge.Behavioral.Expression.observation.canonical true
-          (ρ.push {x}) t := (hc.positive hfdef).mp hpos
+      have hfpos : f.raw σ SemanticsBridge.Behavioral.Expression.observation.canonical
+          (ρ.push {x}) t := (hc.raw hfdef).mp hpos
       obtain ⟨z, hz, hterm, heval⟩ := hb.sound term hbody
       refine ⟨z, ?_, hterm, heval⟩
       unfold Clafer.Behavioral.FilteredAggregate.formulaObservation
@@ -95,14 +96,14 @@ theorem guarded_observation {U : Type} {w : Nat}
     unfold Clafer.Behavioral.FilteredAggregate.formulaObservation at hz
     by_cases hfdef : f.Defined σ SemanticsBridge.Behavioral.Expression.observation (ρ.push {x}) t
     · simp only [ite_eq_left hfdef] at hz
-      by_cases hfpos : f.denote σ SemanticsBridge.Behavioral.Expression.observation.canonical true
+      by_cases hfpos : f.raw σ SemanticsBridge.Behavioral.Expression.observation.canonical
           (ρ.push {x}) t
       · rw [Clafer.Behavioral.FilteredAggregate.guardedTerm_some_true _ hfpos] at hz
         obtain ⟨term, hterm⟩ := hb.complete z hz
         exact ⟨term, (guarded_meaning op hc.built hb.built term).mpr
-          (Or.inr ⟨hc.defined.mpr hfdef, (hc.positive hfdef).mpr hfpos, hterm⟩)⟩
+          (Or.inr ⟨hc.defined.mpr hfdef, (hc.raw hfdef).mpr hfpos, hterm⟩)⟩
       · exact ⟨.literal (IntegerFold.initial op), (guarded_meaning op hc.built hb.built _).mpr
-          (Or.inl ⟨hc.defined.mpr hfdef, fun h => hfpos ((hc.positive hfdef).mp h), rfl⟩)⟩
+          (Or.inl ⟨hc.defined.mpr hfdef, fun h => hfpos ((hc.raw hfdef).mp h), rfl⟩)⟩
     · simp only [ite_eq_right hfdef, Clafer.Behavioral.FilteredAggregate.guardedTerm_none] at hz
       cases hz
 

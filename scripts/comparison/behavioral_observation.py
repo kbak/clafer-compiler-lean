@@ -205,7 +205,7 @@ class Observation:
         if tag == 'filteredFold':
             op, dom_expr, filter_expr, body_expr = args
             xs = sorted(self.collection(dom_expr, c, e, t))
-            selected = [x for x in xs if self.checked(filter_expr, c, [{x}, *e], t, raw=False)]
+            selected = [x for x in xs if self.checked(filter_expr, c, [{x}, *e], t, raw=True)]
             result = 0 if op == 'sum' else 1
             for x in selected:
                 value = self.integer(body_expr, c, [{x}, *e], t)
@@ -467,8 +467,21 @@ class Observation:
                 except Undefined:
                     property_holds = False
                 satisfied = not property_holds
-            else:
+            elif self.compiled['command']['kind'] == 'checkAll':
+                all_hold = True
+                for idx in self.compiled['command']['assertions']:
+                    try:
+                        if not self.attached(resolved['assertions'][idx]):
+                            all_hold = False
+                            break
+                    except Undefined:
+                        all_hold = False
+                        break
+                satisfied = not all_hold
+            elif self.compiled['command']['kind'] == 'run':
                 satisfied = all([self.attached(c) for c in resolved['scenario']])
+            else:
+                raise ValueError(f"unknown command kind: {self.compiled['command']['kind']!r}")
             return dict(status='satisfied' if satisfied else 'violated', structural=True)
         except Undefined:
             return dict(status='undefined', structural=True)

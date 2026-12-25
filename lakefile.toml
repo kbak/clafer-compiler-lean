@@ -8,7 +8,7 @@ warningAsError = true
 [[require]]
 name = "clafer"
 git = "https://github.com/kbak/clafer-semantics.git"
-rev = "540b3a70432def750157f655813e1cc7a2622177"
+rev = "f8adab47a35c23cfbfaa483c0284a201e57ff49e"
 
 [[lean_lib]]
 name = "ClaferCompiler"

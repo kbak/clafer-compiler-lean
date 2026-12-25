@@ -71,8 +71,8 @@ theorem integerGuarded (op : IR.BehavioralArithmetic.Fold)
   intro g x member
   rcases List.mem_cons.mp member with eq | member
   · cases eq
-    exact .binary .conj hc.defined (.unary .neg hc.truth.positive)
-  · exact Value.guard_built _ _ (.binary .conj hc.defined hc.truth.positive) hb g x member
+    exact .binary .conj hc.defined (.unary .neg hc.truth.raw)
+  · exact Value.guard_built _ _ (.binary .conj hc.defined hc.truth.raw) hb g x member
 
 theorem all (ps : List Formula) (h : ∀ p ∈ ps, p.Built) : (Expressions.all ps).Built := by
   induction ps with

@@ -24,11 +24,14 @@ abbrev sourceConstraint {U : Type} (v : IR.BehavioralStructural.Validated k) (a 
   SemanticsBridge.Behavioral.Properties.constraint (U := U) (fun x => x) (fun x => x) v.core a
 
 /-- A trace witnesses the existing upstream query: a model counterexample for
-`check`, or a model trace satisfying the extra scenario for `run`. -/
+`check`, a model counterexample to at least one batched assertion for `checkAll`,
+or a model trace satisfying the extra scenario for `run`. -/
 def SourceResult {U : Type} (r : Request k) (R : Clafer.Constraints.IntegerRealization U)
     (τ : Clafer.Behavioral.Trace (Fin k) U) : Prop :=
   match r.command with
   | .check i => (sourceModel r.model R).Counterexample
+      (sourceConstraint r.model.structural r.model.assertions[i]) τ
+  | .checkAll indices => ∃ i ∈ indices, (sourceModel r.model R).Counterexample
       (sourceConstraint r.model.structural r.model.assertions[i]) τ
   | .run scenario => (sourceModel r.model R).Satisfies τ ∧
       ∀ a ∈ SemanticsBridge.Behavioral.Properties.constraints (fun x => x) (fun x => x)
@@ -39,13 +42,17 @@ def SourceCommand {U : Type} (r : Request k) (R : Clafer.Constraints.IntegerReal
   match r.command with
   | .check i => ¬ (sourceConstraint r.model.structural r.model.assertions[i]).Holds
       τ (sourceObservation r.model.structural R τ)
+  | .checkAll indices => ¬ ∀ i ∈ indices,
+      (sourceConstraint r.model.structural r.model.assertions[i]).Holds
+        τ (sourceObservation r.model.structural R τ)
   | .run scenario => ∀ a ∈ scenario, (sourceConstraint r.model.structural a).Holds
       τ (sourceObservation r.model.structural R τ)
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
 theorem sourceResult_request {U : Type} (r : Request k) (R : Clafer.Constraints.IntegerRealization U) :
     (∃ τ, SourceResult r R τ) ↔ match r.command with
-      | .check _ => ¬ SemanticsBridge.Behavioral.Properties.request (fun x => x) (fun x => x)
+      | .check _ | .checkAll _ => ¬ SemanticsBridge.Behavioral.Properties.request (fun x => x) (fun x => x)
           r (sourceObservation r.model.structural R)
       | .run _ => SemanticsBridge.Behavioral.Properties.request (fun x => x) (fun x => x)
           r (sourceObservation r.model.structural R) := by
@@ -53,7 +60,41 @@ theorem sourceResult_request {U : Type} (r : Request k) (R : Clafer.Constraints.
   | check i =>
     simp only [SourceResult, SemanticsBridge.Behavioral.Properties.request, command]
     exact Clafer.Behavioral.Properties.Model.counterexample_iff _ _
+  | checkAll indices =>
+    simp only [SourceResult, SemanticsBridge.Behavioral.Properties.request, command]
+    exact SemanticsBridge.Behavioral.Properties.assertions_failure (fun x => x) (fun x => x)
+      r.model indices (sourceObservation r.model.structural R)
   | run scenario => simp only [SourceResult, SemanticsBridge.Behavioral.Properties.request, command]; rfl
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- A trace witnesses a batch assertion check if and only if it is a model
+counterexample to at least one assertion in the batch. -/
+theorem sourceResult_checkAll_iff {U : Type} (m : Model k)
+    (indices : List (Fin m.assertions.length))
+    (R : Clafer.Constraints.IntegerRealization U)
+    (τ : Clafer.Behavioral.Trace (Fin k) U) :
+    SourceResult ⟨m, .checkAll indices⟩ R τ ↔
+      ∃ i ∈ indices, (sourceModel m R).Counterexample
+        (sourceConstraint m.structural m.assertions[i]) τ :=
+  Iff.rfl
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- An empty assertion batch has no counterexample trace (vacuously holds). -/
+theorem sourceResult_checkAll_nil {U : Type} (m : Model k)
+    (R : Clafer.Constraints.IntegerRealization U)
+    (τ : Clafer.Behavioral.Trace (Fin k) U) :
+    ¬ SourceResult ⟨m, .checkAll []⟩ R τ := by
+  simp [SourceResult]
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- A singleton batch assertion check has the same counterexample traces as a
+single assertion check. -/
+theorem sourceResult_checkAll_singleton {U : Type} (m : Model k)
+    (i : Fin m.assertions.length)
+    (R : Clafer.Constraints.IntegerRealization U)
+    (τ : Clafer.Behavioral.Trace (Fin k) U) :
+    SourceResult ⟨m, .checkAll [i]⟩ R τ ↔ SourceResult ⟨m, .check i⟩ R τ := by
+  simp [SourceResult]
 
 theorem observed_formula_satisfies {U : Type} {A D : Nat → Type}
     (m : Clafer.Behavioral.Structural.Core k) (τ : Clafer.Behavioral.Trace (Fin k) U)
@@ -126,6 +167,12 @@ theorem sourceResult_iff {U : Type} (r : Request k) (R : Clafer.Constraints.Inte
     SourceResult r R τ ↔ (sourceModel r.model R).Satisfies τ ∧ SourceCommand r R τ := by
   cases command : r.command with
   | check i => simp only [SourceResult, SourceCommand, command]; rfl
+  | checkAll indices =>
+    classical
+    simp only [SourceResult, SourceCommand, command,
+      Clafer.Behavioral.Properties.Model.Counterexample, not_forall]
+    exact ⟨fun ⟨i, hi, hsat, hnot⟩ => ⟨hsat, i, hi, hnot⟩,
+      fun ⟨hsat, i, hi, hnot⟩ => ⟨i, hi, hsat, hnot⟩⟩
   | run scenario =>
     simp only [SourceResult, SourceCommand, command]
     exact and_congr Iff.rfl (sourceConstraints_meaning _ _ _ _)

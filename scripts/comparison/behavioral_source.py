@@ -153,6 +153,8 @@ class Runtime:
         if q.get('kind')=='model': tc.closed(q,'kind')
         elif q.get('kind')=='check':
             tc.closed(q,'kind assertion');args += ['--assertion',str(tc.natural(q['assertion']))]
+        elif q.get('kind')=='checkAll':
+            tc.closed(q,'kind');args += ['--check-all']
         elif q.get('kind')=='scenario':
             tc.closed(q,'kind source owner')
             (directory/'scenario.cfr').write_text(q['source']);args += ['--scenario',directory/'scenario.cfr']
@@ -164,7 +166,8 @@ class Runtime:
     def decode(self,directory,trace,name):
         oracle.write(directory/(name+'.json'),trace)
         tc.run([self.native,directory/'input.cfr',directory/(name+'.json'),
-                temporal.read(directory/'compilation.json')['profile']],directory,name)
+                temporal.read(directory/'compilation.json')['profile'],
+                directory/'bounds.json'],directory,name)
         decoded=temporal.read(directory/(name+'-stdout.log'))
         tc.require('status' not in decoded,'native trace decode failed: '+str(decoded))
         return decoded

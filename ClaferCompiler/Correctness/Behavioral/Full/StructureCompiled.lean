@@ -14,6 +14,8 @@ def commandResult (r : Request k) (b : Bounds) (fuel : Nat) :
     Except IR.Structural.Diagnostic (CommandKind × Temporal.Formula) :=
   match r.command with
   | .check i => do pure (.check, ← constraint r.model.structural b fuel r.model.assertions[i])
+  | .checkAll indices => do
+    pure (.check, Expressions.all (← (indices.map (r.model.assertions[·])).mapM (constraint r.model.structural b fuel)))
   | .run scenario => do
     pure (.run, Expressions.all (← scenario.mapM (constraint r.model.structural b fuel)))
 
@@ -21,10 +23,11 @@ def generatedModule (v : IR.BehavioralStructural.Validated k)
     (table : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k) (b : Bounds)
     (constraints modifiers : List Temporal.Formula) (kind : CommandKind)
     (body : Temporal.Formula) : Temporal.Module where
-  schema := schemaFor v table
+  schema := schemaFor v table (scopeCaps v b)
   facts := identityFacts v ++ boundFacts v b ++
     (stateFacts v ++ [reachabilityFact v b.objects]).map (.unary .always) ++
-    staticLivenessFacts v table ++ constraints ++ modifiers
+    staticLivenessFacts v table (scopeCaps v b) ++
+    staticIntRefFacts v table (scopeCaps v b) ++ constraints ++ modifiers
   command := ⟨kind, body, scopes v b, b.bitwidth, b.minSteps, b.maxSteps⟩
 
 /-- Successful lowering results remain explicit, so later attachment proofs can
@@ -38,7 +41,8 @@ structure CompileOutput (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
   primitive_modifiers : ∀ d, integerDeclaration r.model.structural d = true →
     IR.Behavioral.Modifiers.effective r.model.structural r.model.modifiers d = []
   constraints_lowered : r.model.constraints.mapM (constraint r.model.structural b fuel) = .ok constraints
-  modifiers_lowered : (compiledObligations r.model.structural r.model.modifiers).mapM
+  modifiers_lowered : (compiledObligations r.model.structural r.model.modifiers
+      (scopeCaps r.model.structural b)).mapM
       (fun (where_, formula) => attached r.model.structural b fuel (placement r.model.structural where_) formula) = .ok modifiers
   command_lowered : commandResult r b fuel = .ok (kind, body)
   module_eq : c.module.raw = generatedModule r.model.structural r.model.modifiers b constraints modifiers kind body
@@ -85,7 +89,8 @@ theorem compile_output (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
       | error err => simp [hc] at success
       | ok constraints =>
         simp only [hc] at success
-        cases hm : (compiledObligations r.model.structural r.model.modifiers).mapM
+        cases hm : (compiledObligations r.model.structural r.model.modifiers
+            (scopeCaps r.model.structural b)).mapM
             (fun (where_, formula) => attached r.model.structural b fuel (placement r.model.structural where_) formula) with
         | error err => simp [hm] at success
         | ok modifiers =>
@@ -102,6 +107,20 @@ theorem compile_output (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
               | error err => simp only [hcmd, hbody] at success; cases success
               | ok formula =>
                 cases htarget : Temporal.check (generatedModule r.model.structural r.model.modifiers b constraints modifiers .check formula) with
+                | error err =>
+                  have htarget' := htarget
+                  unfold generatedModule at htarget'
+                  cases err <;> simp only [hcmd, hbody, pure, Except.pure, htarget'] at success <;> cases success
+                | ok checked =>
+                  have htarget' := htarget
+                  unfold generatedModule at htarget'
+                  simpa only [commandResult, hcmd, hbody, bind, Except.bind, pure, Except.pure,
+                    htarget, htarget'] using success
+            | checkAll indices =>
+              cases hbody : (indices.map (r.model.assertions[·])).mapM (constraint r.model.structural b fuel) with
+              | error err => simp only [hcmd, hbody] at success; cases success
+              | ok formulas =>
+                cases htarget : Temporal.check (generatedModule r.model.structural r.model.modifiers b constraints modifiers .check (Expressions.all formulas)) with
                 | error err =>
                   have htarget' := htarget
                   unfold generatedModule at htarget'
@@ -159,8 +178,9 @@ theorem validateBounds_properties (v : IR.BehavioralStructural.Validated k) (b :
 /-- Every trace obeying the specialized static-finality schema obeys the base
 full schema, since `schemaFor` only tightens `mutableFields` from `true` to `false`. -/
 theorem declarations_of_schemaFor (v : IR.BehavioralStructural.Validated k)
-    (table : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k) (τ : Temporal.Trace)
-    (h : τ.Declarations (schemaFor v table)) : τ.Declarations (schema v) := by
+    (table : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k)
+    (caps : Vector (Option Nat) k := Vector.replicate k none) (τ : Temporal.Trace)
+    (h : τ.Declarations (schemaFor v table caps)) : τ.Declarations (schema v) := by
   refine ⟨h.1, h.2.1, h.2.2.1, ?_, h.2.2.2.2⟩
   intro i hi
   match i with
@@ -185,18 +205,18 @@ theorem compiled_structural_sound (r : Request k) (b : Bounds) (fuel : Nat) (c :
   obtain ⟨shape, positive, small⟩ := validateBounds_properties _ _ out.bounds
   rw [out.module_eq] at sat
   apply target_structural_sound r.model.structural p primitive shape b.bitwidth positive small b.objects target
-    (declarations_of_schemaFor r.model.structural r.model.modifiers target.unfold sat.2.2.1)
+    (declarations_of_schemaFor r.model.structural r.model.modifiers (scopeCaps r.model.structural b) target.unfold sat.2.2.1)
   · intro f member
     exact (sat.2.2.2.2.1 f (by simp only [generatedModule, List.mem_append]; aesop)).2
   · intro t f member
     have temporal := (sat.2.2.2.2.1 (.unary .always f) (by
       simp only [generatedModule, List.mem_append]
-      exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨f, List.mem_append_left _ member, rfl⟩)))))).2
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨f, List.mem_append_left _ member, rfl⟩))))))).2
     exact (always_holds (stateFacts_built _ f member)).mp temporal t (Nat.zero_le t)
   · intro t
     have temporal := (sat.2.2.2.2.1 (.unary .always (reachabilityFact r.model.structural b.objects)) (by
       simp only [generatedModule, List.mem_append]
-      exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨_, List.mem_append_right _ (List.mem_singleton_self _), rfl⟩)))))).2
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨_, List.mem_append_right _ (List.mem_singleton_self _), rfl⟩))))))).2
     exact (always_holds (show (reachabilityFact r.model.structural b.objects).Built from .subset _ _)).mp temporal t (Nat.zero_le t)
   · exact sat.2.2.2.2.2.2.2
 
