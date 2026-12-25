@@ -223,7 +223,7 @@ theorem staticChain_sound (v : IR.BehavioralStructural.Validated k)
       (SemanticsBridge.Behavioral.Modifiers.declared table) d :=
   staticChainTableLoop_none_sound v table
     (Vector.ofFn fun d => hasEffectiveModifier v table d .final)
-    (minInitLiveTable v table (Vector.replicate k none))
+    _
     (fun d hd => by simpa using hd)
     k (Vector.replicate k false) (fun _ h0 => by simp at h0) d h
 
@@ -547,7 +547,7 @@ private theorem eq_of_subset_of_encard_ge {U : Type} {A B : Set U}
 -- [proof->req~compiler-full-behavioral-correctness~1]
 /-- Pigeonhole saturation for mandatory children: when a permanently live parent
 declaration `q` has at least `M` distinct live instances at `t = 0`, child `d`
-has mandatory lower multiplicity `l ≥ 1`, and trace-wide scope `S ≤ M * l`,
+has lower multiplicity at least `l`, and trace-wide scope `S ≤ M * l`,
 every ever-live instance of `d` is live at every time step `t : Nat`. -/
 theorem pigeonhole_saturated_always_live {U : Type}
     (m : Clafer.Behavioral.Structural.Core k)
@@ -559,7 +559,7 @@ theorem pigeonhole_saturated_always_live {U : Type}
     (hq_live : AlwaysLive m τ q)
     {M l S : Nat}
     (hQ_init : HasInitLive m τ q M)
-    (hl_pos : 0 < l) (hlow : l ≤ (m.family.multiplicity d).lower)
+    (hlow : l ≤ (m.family.multiplicity d).lower)
     (hscope : scopes d = some S) (hS : S ≤ M * l) :
     AlwaysLive m τ d := by
   classical
@@ -642,7 +642,6 @@ theorem pigeonhole_saturated_always_live {U : Type}
       have hMl : M * l = l + (Q₀.erase q₀).card * l := by
         rw [← hcard_erase, Nat.add_mul, Nat.one_mul, Nat.add_comm]
       exact Nat.cast_le.mpr (by omega)
-  have _ := hl_pos
   intro x hanc hlive t
   have hxEver : x ∈ Clafer.Behavioral.TraceSystem.EverLive m.toEffectiveCore τ d := ⟨hlive, hanc⟩
   rw [← hU₀_eq_Ever] at hxEver
@@ -736,7 +735,7 @@ private theorem staticChainStep_always_live {U : Type}
             simp only [hcap, Bool.and_eq_true, decide_eq_true_eq] at hsat
             exact pigeonhole_saturated_always_live
               (SemanticsBridge.BehavioralStructural.interpret v.core) τ (fun i => caps[i])
-              valid hscope hpar hq_live (hminInit q) hsat.1.1 le_rfl hcap hsat.2
+              valid hscope hpar hq_live (hminInit q) le_rfl hcap hsat.2
     · rintro x hanc ⟨t₀, hxt₀⟩ t
       let a := τ.identities.directType x
       have row := List.all_eq_true.mp habs a (List.mem_finRange a)
@@ -796,12 +795,19 @@ theorem staticChain_always_live {U : Type}
     (hscope : Clafer.Behavioral.TraceSystem.WithinScope
       (SemanticsBridge.BehavioralStructural.interpret v.core).toEffectiveCore τ (fun d => caps[d]))
     (d : Fin k) (hd : staticChain v table d caps = true) :
-    AlwaysLive (SemanticsBridge.BehavioralStructural.interpret v.core) τ d :=
-  staticChainTableLoop_always_live v table caps τ valid hmod hscope
+    AlwaysLive (SemanticsBridge.BehavioralStructural.interpret v.core) τ d := by
+  have hminInit : ∀ i : Fin k,
+      HasInitLive (SemanticsBridge.BehavioralStructural.interpret v.core) τ i
+        (if (minInitLiveCap caps).isSome then minInitLiveTable v table caps else Vector.replicate k 0)[i] := by
+    intro i
+    split
+    · exact minInitLive_sound v table caps τ valid hmod i
+    · simpa using hasInitLive_zero (SemanticsBridge.BehavioralStructural.interpret v.core) τ i
+  exact staticChainTableLoop_always_live v table caps τ valid hmod hscope
     (Vector.ofFn fun d => hasEffectiveModifier v table d .final)
-    (minInitLiveTable v table caps)
+    _
     (fun d hd => by simpa using hd)
-    (fun d => minInitLive_sound v table caps τ valid hmod d)
+    hminInit
     k (Vector.replicate k false) (fun _ h0 => by simp at h0) d hd
 
 -- [proof->req~compiler-full-behavioral-correctness~1]

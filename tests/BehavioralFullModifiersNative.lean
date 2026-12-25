@@ -1,6 +1,7 @@
 module
 
 public import tests.BehavioralFullNative
+public import tests.BehavioralSourceTraceNative
 
 @[expose] public section
 namespace ClaferCompiler.Tests.BehavioralFullModifiers
@@ -394,18 +395,32 @@ def staticFinalityCases : Except String (List (String × Bool × Temporal.Module
   let dPhase15a ← findDecl v15a "phase"
   let dCar15a ← findDecl v15a "Car"
   let dTruck15a ← findDecl v15a "Truck"
-  let b15a : Bounds := {
+  let b15aSat : Bounds := {
     declarations := [((v15a.core.structural.get dVeh15a).id, ⟨2, false⟩),
       ((v15a.core.structural.get dPhase15a).id, ⟨2, false⟩),
       ((v15a.core.structural.get dCar15a).id, ⟨1, false⟩),
       ((v15a.core.structural.get dTruck15a).id, ⟨1, false⟩)],
     objects := 5, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 1⟩ }
-  let caps15a := scopeCaps v15a b15a
-  checkStatic "pigeonhole-abs-parent-minInit" (minInitLive v15a m15a.modifiers dVeh15a caps15a == 2)
-  checkStatic "pigeonhole-abs-parent-static" (staticChain v15a m15a.modifiers dVeh15a caps15a)
-  checkStatic "pigeonhole-abs-child-saturated" (staticChain v15a m15a.modifiers dPhase15a caps15a)
-  checkStatic "pigeonhole-abs-all-static" (allStatic v15a m15a.modifiers caps15a)
-  checkStatic "pigeonhole-abs-live-nonvar" ((schemaFor v15a m15a.modifiers caps15a).mutableFields[1]? == some false)
+  let b15aSlack : Bounds := { b15aSat with
+    declarations := [((v15a.core.structural.get dVeh15a).id, ⟨2, false⟩),
+      ((v15a.core.structural.get dPhase15a).id, ⟨3, false⟩),
+      ((v15a.core.structural.get dCar15a).id, ⟨1, false⟩),
+      ((v15a.core.structural.get dTruck15a).id, ⟨1, false⟩)],
+    objects := 6 }
+  let caps15aSat := scopeCaps v15a b15aSat
+  let caps15aSlack := scopeCaps v15a b15aSlack
+  checkStatic "pigeonhole-abs-parent-minInit" (minInitLive v15a m15a.modifiers dVeh15a caps15aSat == 2)
+  checkStatic "pigeonhole-abs-parent-static" (staticChain v15a m15a.modifiers dVeh15a caps15aSat)
+  checkStatic "pigeonhole-abs-child-saturated" (staticChain v15a m15a.modifiers dPhase15a caps15aSat)
+  checkStatic "pigeonhole-abs-all-static" (allStatic v15a m15a.modifiers caps15aSat)
+  checkStatic "pigeonhole-abs-live-nonvar" ((schemaFor v15a m15a.modifiers caps15aSat).mutableFields[1]? == some false)
+  checkStatic "pigeonhole-abs-slack-child-not-static" (!staticChain v15a m15a.modifiers dPhase15a caps15aSlack)
+  checkStatic "pigeonhole-abs-slack-not-all-static" (!allStatic v15a m15a.modifiers caps15aSlack)
+  checkStatic "pigeonhole-abs-slack-live-var" ((schemaFor v15a m15a.modifiers caps15aSlack).mutableFields[1]? == some true)
+  let c15aSat ← (compile ⟨m15a, .run []⟩ b15aSat 512).mapError (·.code)
+  let c15aSlack ← (compile ⟨m15a, .run []⟩ b15aSlack 512).mapError (·.code)
+  let absPhaseStable := Temporal.Formula.equal (head v15a dPhase15a) (.prime (head v15a dPhase15a))
+  let absPhaseMutate := Temporal.Formula.unary .neg absPhaseStable
 
   let p15b ← BehavioralFull.parsed "final Car 2..2\n  finalref wheel ->> int 2..2\n"
   let m15b := p15b.elaborated.model
@@ -436,6 +451,152 @@ def staticFinalityCases : Except String (List (String × Bool × Temporal.Module
     .subset (.product (head v15b dWheel15b) (.integer 0)) (.values 0),
     .unary .after (.subset (.product (head v15b dWheel15b) (.integer 1)) (.values 0))]
 
+  -- 16. `initial` in `minInitLive` positive and negative boundaries:
+  -- 16a (positive): `initial final Car : Vehicle ?` contributes 1 to `minInit[Vehicle]`,
+  -- saturating mandatory `phase 1..1` at `scope(phase) = 2`.
+  let p16a ← BehavioralFull.parsed "abstract Vehicle\n  phase 1..1\ninitial final Car : Vehicle ?\nfinal Truck : Vehicle 1..1\n"
+  let m16a := p16a.elaborated.model
+  let v16a := m16a.structural
+  let dVeh16a ← findDecl v16a "Vehicle"
+  let dPhase16a ← findDecl v16a "phase"
+  let dCar16a ← findDecl v16a "Car"
+  let dTruck16a ← findDecl v16a "Truck"
+  let b16aSat : Bounds := {
+    declarations := [((v16a.core.structural.get dVeh16a).id, ⟨2, false⟩),
+      ((v16a.core.structural.get dPhase16a).id, ⟨2, false⟩),
+      ((v16a.core.structural.get dCar16a).id, ⟨1, false⟩),
+      ((v16a.core.structural.get dTruck16a).id, ⟨1, false⟩)],
+    objects := 5, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 1⟩ }
+  let b16aSlack : Bounds := { b16aSat with
+    declarations := [((v16a.core.structural.get dVeh16a).id, ⟨2, false⟩),
+      ((v16a.core.structural.get dPhase16a).id, ⟨3, false⟩),
+      ((v16a.core.structural.get dCar16a).id, ⟨1, false⟩),
+      ((v16a.core.structural.get dTruck16a).id, ⟨1, false⟩)],
+    objects := 6 }
+  let caps16aSat := scopeCaps v16a b16aSat
+  let caps16aSlack := scopeCaps v16a b16aSlack
+  checkStatic "pigeonhole-init-pos-car-minInit" (minInitLive v16a m16a.modifiers dCar16a caps16aSat == 1)
+  checkStatic "pigeonhole-init-pos-truck-minInit" (minInitLive v16a m16a.modifiers dTruck16a caps16aSat == 1)
+  checkStatic "pigeonhole-init-pos-veh-minInit" (minInitLive v16a m16a.modifiers dVeh16a caps16aSat == 2)
+  checkStatic "pigeonhole-init-pos-phase-saturated" (staticChain v16a m16a.modifiers dPhase16a caps16aSat)
+  checkStatic "pigeonhole-init-pos-all-static" (allStatic v16a m16a.modifiers caps16aSat)
+  checkStatic "pigeonhole-init-pos-live-nonvar" ((schemaFor v16a m16a.modifiers caps16aSat).mutableFields[1]? == some false)
+  checkStatic "pigeonhole-init-pos-slack-not-static" (!staticChain v16a m16a.modifiers dPhase16a caps16aSlack)
+  let c16aSat ← (compile ⟨m16a, .run []⟩ b16aSat 512).mapError (·.code)
+  let initAbsPhaseStable := Temporal.Formula.equal (head v16a dPhase16a) (.prime (head v16a dPhase16a))
+  let initAbsPhaseMutate := Temporal.Formula.unary .neg initAbsPhaseStable
+
+  -- 16b (negative): optional `initial phase ?` has `minInit = 1` at `t = 0` but
+  -- `localBounds.lower = 0`, so it MUST NOT enter `staticChain` and may vanish at `t = 1`.
+  let p16b ← BehavioralFull.parsed "final Vehicle 1..1\n  initial phase ?\n"
+  let m16b := p16b.elaborated.model
+  let v16b := m16b.structural
+  let dVeh16b ← findDecl v16b "Vehicle"
+  let dPhase16b ← findDecl v16b "phase"
+  let b16b : Bounds := {
+    declarations := [((v16b.core.structural.get dVeh16b).id, ⟨1, false⟩),
+      ((v16b.core.structural.get dPhase16b).id, ⟨1, false⟩)],
+    objects := 3, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 1⟩ }
+  let caps16b := scopeCaps v16b b16b
+  checkStatic "pigeonhole-init-neg-veh-minInit" (minInitLive v16b m16b.modifiers dVeh16b caps16b == 1)
+  checkStatic "pigeonhole-init-neg-phase-minInit" (minInitLive v16b m16b.modifiers dPhase16b caps16b == 1)
+  checkStatic "pigeonhole-init-neg-veh-static" (staticChain v16b m16b.modifiers dVeh16b caps16b)
+  checkStatic "pigeonhole-init-neg-phase-not-static" (!staticChain v16b m16b.modifiers dPhase16b caps16b)
+  checkStatic "pigeonhole-init-neg-not-all-static" (!allStatic v16b m16b.modifiers caps16b)
+  checkStatic "pigeonhole-init-neg-live-var" ((schemaFor v16b m16b.modifiers caps16b).mutableFields[1]? == some true)
+  let c16b ← (compile ⟨m16b, .run []⟩ b16b 512).mapError (·.code)
+  let initOptPhaseDrop := Expressions.all [
+    .mult .some (head v16b dPhase16b),
+    .unary .after (.equal (head v16b dPhase16b) (.empty .unary))]
+
+  -- 17. Chained pigeonhole -> `final` child (slack scope) and object-ref `staticRefField`:
+  -- non-`final` pigeonhole-saturated `Slot 1..1` propagates `staticChain` to both
+  -- `final tag -> Target 1..1` (slack scope) and saturated `finalref ptr -> Target 1..1`,
+  -- making both reference fields non-`var`.
+  let p17 ← BehavioralFull.parsed
+    "final Target 2..2\nfinal RootChild 2..2\n  Slot 1..1\n    final tag -> Target 1..1\n    finalref ptr -> Target 1..1\n"
+  let m17 := p17.elaborated.model
+  let v17 := m17.structural
+  let dTarget17 ← findDecl v17 "Target"
+  let dRootChild17 ← findDecl v17 "RootChild"
+  let dSlot17 ← findDecl v17 "Slot"
+  let dTag17 ← findDecl v17 "tag"
+  let dPtr17 ← findDecl v17 "ptr"
+  let b17Sat : Bounds := {
+    declarations := [((v17.core.structural.get dTarget17).id, ⟨2, false⟩),
+      ((v17.core.structural.get dRootChild17).id, ⟨2, false⟩),
+      ((v17.core.structural.get dSlot17).id, ⟨2, false⟩),
+      ((v17.core.structural.get dTag17).id, ⟨3, false⟩),
+      ((v17.core.structural.get dPtr17).id, ⟨2, false⟩)],
+    objects := 12, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 1⟩ }
+  let b17SlotSlack : Bounds := { b17Sat with
+    declarations := [((v17.core.structural.get dTarget17).id, ⟨2, false⟩),
+      ((v17.core.structural.get dRootChild17).id, ⟨2, false⟩),
+      ((v17.core.structural.get dSlot17).id, ⟨3, false⟩),
+      ((v17.core.structural.get dTag17).id, ⟨3, false⟩),
+      ((v17.core.structural.get dPtr17).id, ⟨2, false⟩)],
+    objects := 13 }
+  let caps17Sat := scopeCaps v17 b17Sat
+  let caps17SlotSlack := scopeCaps v17 b17SlotSlack
+  checkStatic "pigeonhole-chain-slot-minInit" (minInitLive v17 m17.modifiers dSlot17 caps17Sat == 2)
+  checkStatic "pigeonhole-chain-slot-static" (staticChain v17 m17.modifiers dSlot17 caps17Sat)
+  checkStatic "pigeonhole-chain-tag-static-slack" (staticChain v17 m17.modifiers dTag17 caps17Sat)
+  checkStatic "pigeonhole-chain-ptr-static" (staticChain v17 m17.modifiers dPtr17 caps17Sat)
+  checkStatic "pigeonhole-chain-tag-ref-nonvar" (staticRefField v17 m17.modifiers dTag17 caps17Sat)
+  checkStatic "pigeonhole-chain-ptr-ref-nonvar" (staticRefField v17 m17.modifiers dPtr17 caps17Sat)
+  checkStatic "pigeonhole-chain-tag-schema-nonvar"
+    ((schemaFor v17 m17.modifiers caps17Sat).mutableFields[2 + dTag17.val]? == some false)
+  checkStatic "pigeonhole-chain-ptr-schema-nonvar"
+    ((schemaFor v17 m17.modifiers caps17Sat).mutableFields[2 + dPtr17.val]? == some false)
+  checkStatic "pigeonhole-chain-all-static" (allStatic v17 m17.modifiers caps17Sat)
+  checkStatic "pigeonhole-chain-obligations-empty" ((compiledObligations v17 m17.modifiers caps17Sat).isEmpty)
+  checkStatic "pigeonhole-chain-slot-slack-breaks-slot" (!staticChain v17 m17.modifiers dSlot17 caps17SlotSlack)
+  checkStatic "pigeonhole-chain-slot-slack-breaks-tag" (!staticChain v17 m17.modifiers dTag17 caps17SlotSlack)
+  checkStatic "pigeonhole-chain-slot-slack-breaks-ptr" (!staticChain v17 m17.modifiers dPtr17 caps17SlotSlack)
+  checkStatic "pigeonhole-chain-slot-slack-breaks-ptr-ref" (!staticRefField v17 m17.modifiers dPtr17 caps17SlotSlack)
+  let c17Sat ← (compile ⟨m17, .run []⟩ b17Sat 512).mapError (·.code)
+  let ptrRefStable := Temporal.Formula.equal (rawDeref dPtr17) (.prime (rawDeref dPtr17))
+  let ptrRefMutate := Temporal.Formula.exists_ (head v17 dPtr17)
+    (.exists_ (directPool dTarget17)
+      (.exists_ (.diff (directPool dTarget17) (.var 0))
+        (.binary .conj
+          (.subset (.product (.var 2) (.var 1)) (rawDeref dPtr17))
+          (.unary .after (.subset (.product (.var 2) (.var 0)) (rawDeref dPtr17))))))
+  let tagRefMutate := Temporal.Formula.exists_ (head v17 dTag17)
+    (.exists_ (directPool dTarget17)
+      (.exists_ (.diff (directPool dTarget17) (.var 0))
+        (.binary .conj
+          (.subset (.product (.var 2) (.var 1)) (rawDeref dTag17))
+          (.unary .after (.subset (.product (.var 2) (.var 0)) (rawDeref dTag17))))))
+
+  -- 18. Cyclic mandatory containment clamping: `minInitLive` terminates cleanly and
+  -- stays clamped at `minInitLiveCap` (`maxScope + 1`), while unbounded `staticChain`
+  -- short-circuits without running unclamped `minInitLiveTable`.
+  let p18 ← BehavioralFull.parsed "abstract A\n  b : A 2..2\n  c : A 2..2\na : A 2..2\n"
+  let m18 := p18.elaborated.model
+  let v18 := m18.structural
+  let dA18 ← findDecl v18 "A"
+  let dB18 ← findDecl v18 "b"
+  let dC18 ← findDecl v18 "c"
+  let dSmallA18 ← findDecl v18 "a"
+  let b18 : Bounds := {
+    declarations := [((v18.core.structural.get dA18).id, ⟨4, false⟩),
+      ((v18.core.structural.get dB18).id, ⟨4, false⟩),
+      ((v18.core.structural.get dC18).id, ⟨4, false⟩),
+      ((v18.core.structural.get dSmallA18).id, ⟨2, false⟩)],
+    objects := 4, bitwidth := 4, minSteps := 1, maxSteps := 1, values := some ⟨0, 1⟩ }
+  let caps18 := scopeCaps v18 b18
+  checkStatic "pigeonhole-cyclic-cap-value" (minInitLiveCap caps18 == some 5)
+  checkStatic "pigeonhole-cyclic-A-clamped" (minInitLive v18 m18.modifiers dA18 caps18 == 5)
+  checkStatic "pigeonhole-cyclic-b-clamped" (minInitLive v18 m18.modifiers dB18 caps18 == 5)
+  checkStatic "pigeonhole-cyclic-c-clamped" (minInitLive v18 m18.modifiers dC18 caps18 == 5)
+  checkStatic "pigeonhole-cyclic-not-static-bounded" (!staticChain v18 m18.modifiers dA18 caps18)
+  checkStatic "pigeonhole-cyclic-b-not-static-bounded" (!staticChain v18 m18.modifiers dB18 caps18)
+  checkStatic "pigeonhole-cyclic-not-static-unbounded" (!staticChain v18 m18.modifiers dA18)
+
+  -- 19. Bounds-sensitive trace decode regression for pigeonhole-saturated non-`var` `live`.
+  BehavioralSourceTrace.boundsSensitiveDecodeChecks
+
   return [
     ("full-static-final-chain-stable", true, { c1.module.raw with facts := c1.module.raw.facts ++ [b1Stable] }),
     ("full-static-final-chain-toggle", false, { c1.module.raw with facts := c1.module.raw.facts ++ [b1Toggle] }),
@@ -459,8 +620,17 @@ def staticFinalityCases : Except String (List (String × Bool × Temporal.Module
     ("full-pigeonhole-xor-phase-mutate", false, { c13Sat.module.raw with facts := c13Sat.module.raw.facts ++ [phaseMutate] }),
     ("full-pigeonhole-xor-phase-slack-replace", true, { c13Slack.module.raw with facts := c13Slack.module.raw.facts ++ [phaseMutate] }),
     ("full-pigeonhole-optional-phase-drop", true, { c14.module.raw with facts := c14.module.raw.facts ++ [optPhaseDrop] }),
+    ("full-pigeonhole-abs-parent-phase-stable", true, { c15aSat.module.raw with facts := c15aSat.module.raw.facts ++ [absPhaseStable] }),
+    ("full-pigeonhole-abs-parent-phase-mutate", false, { c15aSat.module.raw with facts := c15aSat.module.raw.facts ++ [absPhaseMutate] }),
+    ("full-pigeonhole-abs-parent-phase-slack-replace", true, { c15aSlack.module.raw with facts := c15aSlack.module.raw.facts ++ [absPhaseMutate] }),
     ("full-pigeonhole-wheel-intref-stable", true, { c15bSat.module.raw with facts := c15bSat.module.raw.facts ++ [wheelIntRefStable] }),
-    ("full-pigeonhole-wheel-intref-change", false, { c15bSat.module.raw with facts := c15bSat.module.raw.facts ++ [wheelIntRefChange] })
+    ("full-pigeonhole-wheel-intref-change", false, { c15bSat.module.raw with facts := c15bSat.module.raw.facts ++ [wheelIntRefChange] }),
+    ("full-pigeonhole-initial-abs-phase-stable", true, { c16aSat.module.raw with facts := c16aSat.module.raw.facts ++ [initAbsPhaseStable] }),
+    ("full-pigeonhole-initial-abs-phase-mutate", false, { c16aSat.module.raw with facts := c16aSat.module.raw.facts ++ [initAbsPhaseMutate] }),
+    ("full-pigeonhole-initial-optional-phase-drop", true, { c16b.module.raw with facts := c16b.module.raw.facts ++ [initOptPhaseDrop] }),
+    ("full-pigeonhole-chained-objref-stable", true, { c17Sat.module.raw with facts := c17Sat.module.raw.facts ++ [ptrRefStable] }),
+    ("full-pigeonhole-chained-objref-ptr-mutate", false, { c17Sat.module.raw with facts := c17Sat.module.raw.facts ++ [ptrRefMutate] }),
+    ("full-pigeonhole-chained-objref-tag-mutate", false, { c17Sat.module.raw with facts := c17Sat.module.raw.facts ++ [tagRefMutate] })
   ]
 
 -- [utest->req~compiler-full-behavioral-correctness~1]

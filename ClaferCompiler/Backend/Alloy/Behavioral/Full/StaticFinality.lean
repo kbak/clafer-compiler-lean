@@ -127,7 +127,10 @@ def staticChainTable (v : Validated k)
     (table : Vector (List Surface.Modifiers.Modifier) k)
     (scopeCaps : Vector (Option Nat) k := Vector.replicate k none) : Vector Bool k :=
   let hasFinal := Vector.ofFn fun d => hasEffectiveModifier v table d .final
-  let minInit := minInitLiveTable v table scopeCaps
+  let minInit := if (minInitLiveCap scopeCaps).isSome then
+    minInitLiveTable v table scopeCaps
+  else
+    Vector.replicate k 0
   staticChainTableLoop v hasFinal minInit scopeCaps k (Vector.replicate k false)
 
 -- [impl->req~compiler-full-behavioral-correctness~1]

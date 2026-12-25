@@ -158,7 +158,7 @@ conservative bounded lower bound on distinct live instances at `t = 0` from the
 synthetic root, mandatory or effectively `initial` children (disjoint across
 distinct parents under fixed-parent semantics), and sums over direct subtypes
 (disjoint under acyclic single inheritance), clamped at `maxScope + 1` when
-finite scope caps are supplied. `Compile.scopeCaps` maps each non-primitive
+finite scope caps are supplied. `Full.scopeCaps` (defined in `Compile.lean`) maps each non-primitive
 declaration to `min b.objects (declaredScope v b d).size` (and `none` for the
 infinite integer declaration). `staticChainTable` / `staticChain` computes a
 memoized bounded least fixed point generalizing upstream
