@@ -45,6 +45,11 @@ in a tighter context.
 | `E20` | `sum E21`, `product E21`, `# E21`, `- E21` |
 | `E21`–`E26` | `<:`, `:>`, `++`/comma, `--`, `**`, then `.`/`&` |
 
+Because a filtered comprehension body parses at `E16`, lower-precedence `E1`
+expressions such as `if ... then ... else ...` require parentheses in body
+position (for example `sum v : A where some v | (if v.x > 0 then v.x else 0)`);
+omitting parentheses reports `parser.precedence`.
+
 `quant` is `all`, `some`, `no`/`not`, `one` or `lone`. `names` is a nonempty
 semicolon-separated name list. `arrow` is `-->`, `-->>`, `-[ E1 ]->` or
 `-[ E1 ]->>`. `scope` is empty, `before E11`, `after E11`,
@@ -354,7 +359,8 @@ using strict singleton target extraction per head. Filtered comprehension
 aggregates `sum v : D where P | e` and `product v : D where P | e` (with
 contextual `where`, retaining existing declaration names and unary `sum`/`product`
 forms) bind `v` over the finite domain `D` in `P` and `e` and elaborate to
-`Expression.Integer.filteredFold`. Ordinary arithmetic instead
+`Expression.Integer.filteredFold`; because the body `e` parses at `E16`,
+conditional bodies (`if ... then ... else ...`) must be parenthesized. Ordinary arithmetic instead
 coerces the distinct target set. Missing values remain partial operations.
 `Operands` independently specifies syntactic union splitting; each successful
 `operandsAt` result carries its source derivation. Insufficient traversal fuel

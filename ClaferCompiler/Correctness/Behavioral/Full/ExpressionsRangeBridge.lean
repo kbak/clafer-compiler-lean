@@ -14,6 +14,15 @@ variable {v : IR.BehavioralStructural.Validated k} {b : Expression.Ranges.Inputs
   {labels : Fin o ↪ Nat} {c : Context n} {ρ : Clafer.Behavioral.Environment (Completion o) n}
   {e : Environment} {t : Nat} {lets : LetEnv} {active : Fin n → Bool} {fuel : Nat}
 
+theorem setEstimate_certificate (success : setEstimate b fuel c a = .ok estimate) :
+    Expression.Ranges.SetBound b c.estimates a estimate := by
+  unfold setEstimate at success
+  cases run : (Expression.Ranges.analyzeAt b fuel).set a c.estimates with
+  | error err => simp [run] at success
+  | ok value =>
+    have equal : value.val = estimate := by simpa [run] using success
+    exact equal ▸ value.property
+
 theorem collectionEstimate_certificate (success : collectionEstimate b fuel c a = .ok estimate) :
     Expression.Ranges.CollectionBound b c.estimates a estimate := by
   unfold collectionEstimate at success

@@ -173,13 +173,19 @@ class BehavioralParserTests(unittest.TestCase):
                 '(<= (+ (sum v A where (some v) | (. v x)) 1) 10)',
             'sum v : A where some v | sum w : B where w = v | w.x = 0':
                 '(= (sum v A where (some v) | (sum w B where (= w v) | (. w x))) 0)',
+            'sum v : A where some v | (if v.x > 0 then v.x else 0) = 0':
+                '(= (sum v A where (some v) | (if (> (. v x) 0) (. v x) 0)) 0)',
         }
         for source, actual in zip(cases, self.parse_many([f'[{s}]' for s in cases])):
             self.assertEqual(actual, f'ok\n[{cases[source]}]', source)
-        # Contextual keyword `where` does not break declaration names or existing unary sum/product.
+        # Contextual keyword `where` does not break declaration names, binder names, or unary sum/product.
         self.assertTrue(self.parse_many(['where ?\n[sum where = 0]\n'])[0].startswith('ok\n'))
+        self.assertTrue(self.parse_many(['where *\n[sum where : where where some where | 1 = 0]\n'])[0].startswith('ok\n'))
         self.assertEqual(self.parse_many(['[sum a ++ b]'])[0], 'ok\n[(sum (++ a b))]')
         self.assertEqual(self.parse_many(['[product a]'])[0], 'ok\n[(product a)]')
+        # Unparenthesized `if` in E16 comprehension body reports parser.precedence.
+        self.assertTrue(self.parse_many(['[sum v : A where some v | if v.x > 0 then v.x else 0]'])[0]
+                        .startswith('malformed|parser.precedence|'))
         for bad in ['[sum v : A | v.x]', '[sum v : A where some v]',
                     '[1 + sum v : A where some v | v.x]', '[sum all : A where some v | 1]']:
             self.assertTrue(self.parse_many([bad])[0].startswith('malformed|'), bad)

@@ -501,6 +501,41 @@ def filteredAggregates : IO Unit := do
       | fail ("invalid filtered aggregate accepted: " ++ bad)
     unless d.code == code do
       fail ("wrong filtered aggregate diagnostic " ++ d.code ++ " for " ++ bad)
+  -- Binder shadowing: outer `v` used in domain `v.b`, inner `v` shadows in filter and body.
+  let mShadow ← load "A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n"
+  match ← body mShadow with
+  | .letSet _ (.quant .all _
+      (.not (.atom (.primitive (.less (.literal 4)
+        (.filteredFold .sum (.set (.step (.child _) (.var 0)))
+          (.atom (.primitive (.less (.literal 0) (.coerce (.set (.step (.deref _) (.var 0)))))))
+          (.coerce (.set (.step (.deref _) (.var 0)))))))))) => pure ()
+  | _ => fail "binder shadowing in filtered aggregate lost inner or outer slot"
+  -- Contextual `where` works simultaneously as declaration name and comprehension binder name.
+  let mWhere ← load "where -> int *\n[sum where : where where where > 0 | where = 0]\n"
+  let whereId ← idOf mWhere "where"
+  match ← body mWhere with
+  | .atom (.primitive (.equal (.integer (.filteredFold .sum (.set (.extent d)) _ _)) (.integer (.literal 0)))) =>
+    unless d == whereId do fail "contextual where declaration mismatch"
+  | _ => fail "contextual where did not elaborate to filteredFold"
+  -- Temporal operator inside `where` is retained and triggers temporal mode.
+  let mTemp ← load "A *\n  flag ?\n  x -> int\n[sum v : A where F some v.flag | v.x = 0]\n"
+  unless mTemp.source.temporal do fail "temporal operator inside where failed to select temporal mode"
+  match ← body mTemp with
+  | .atom (.primitive (.equal (.integer (.filteredFold .sum _ (.eventually _) _)) (.integer (.literal 0)))) => pure ()
+  | _ => fail "temporal operator inside where did not elaborate cleanly"
+  -- Declaration initializer with filtered aggregate elaborates to equalClosed (.integer (.filteredFold ...)).
+  let mInit ← load "A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n"
+  match mInit.elaborated.generated with
+  | [initProp] =>
+    match initProp.body with
+    | .quant .all _ (.atom (.equalClosed _ (.integer (.filteredFold .sum _ _ _)))) => pure ()
+    | _ => fail "filtered aggregate declaration initializer did not produce equalClosed integer filteredFold"
+  | _ => fail "filtered aggregate initializer inventory"
+  -- Parenthesized conditional inside comprehension body elaborates cleanly.
+  let mIte ← load "A *\n  x -> int\n[sum v : A where some v | (if v.x > 0 then v.x else 0) = 0]\n"
+  match ← body mIte with
+  | .atom (.primitive (.equal (.integer (.filteredFold .sum _ _ (.ite _ _ _))) (.integer (.literal 0)))) => pure ()
+  | _ => fail "parenthesized conditional body in filtered aggregate did not elaborate to ite"
 
 def run : IO Unit := do
   captures

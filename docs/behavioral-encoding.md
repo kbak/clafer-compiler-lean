@@ -191,11 +191,22 @@ extrema, repeated fold occurrences, and filtered comprehension aggregates
 across all domain members while guarding body definedness by positive filter
 truth and emitting neutral `0` (`sum`) or `1` (`product`) on filtered-out
 elements via `integerGuarded`. In predicate positions (`compare` and scalar
-`equal`), `lowerFilteredFold` lowers the domain using exact-cardinality nested
-`Formula.exists_` quantification (`quantifyExact` over `0..budget`) and direct
-scalar comparison (`lowerIntegerCompare` / `lowerIntegerCollectionEqual`),
-avoiding `coverPool` subset and `integerCollection` blowup while falling back
-to `Value.selections` over captured domain aliases in nested arithmetic contexts.
+`equal`) and closed integer declaration initializers (`Atom.equalClosed` with an
+integer RHS via `lowerEqualClosedInteger`), `lowerFilteredFold` lowers the
+domain using exact-cardinality nested `Formula.exists_` quantification
+(`quantifyExact` over `0..budget`) together with direct scalar comparison
+(`lowerIntegerCompare` / `lowerIntegerCollectionEqual` /
+`lowerEqualClosedInteger`), avoiding `coverPool` subset and `integerCollection`
+blowup. When both operands of `lowerIntegerCompare` are filtered
+comprehensions, `lowerIntegerCompare` decouples the two `lowerFilteredFold`
+quantifications through a shared existential integer witness
+(`Formula.exists_ .ints`), comparing `lhs = z` and `z cmp rhs` additively
+rather than forming the multiplicative Cartesian product of both fold branch
+trees; `lowerEqualClosedInteger` similarly shifts the closed LHS set expression
+across the RHS quantifier depth. In nested arithmetic contexts,
+`lowerStep.integer .filteredFold` falls back to `foldSelect` (taking the rigid
+exact-singleton fast path when applicable, and otherwise `Value.selections`
+over range-filtered captured domain aliases).
 Range analysis (`IR.Behavioral.Ranges`) combines per-step fanout bounds
 (`stepFanout` for functional `parent`/`deref` and bounded `child` steps) with
 intermediate arithmetic, fold prefix, and neutral-identity bounds

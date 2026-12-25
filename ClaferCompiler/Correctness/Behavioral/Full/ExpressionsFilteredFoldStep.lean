@@ -128,58 +128,6 @@ theorem list_length_of_rep {U : Type} {S : Set U} {xs : List U}
     simp [rep.2]
   rw [hS, Set.ncard_coe_finset, List.toFinset_card_of_nodup rep.1]
 
-theorem selected_capture_sources
-    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
-    {estimate : Expression.Ranges.CollectionEstimate} {relation : Rel} {S : Set (Completion o)}
-    (inside : S ⊆ observedDomain b.width)
-    (bound : Ranges.CollectionBound completeIntegers estimate S)
-    (rows : Mixed.Unary (completionAtom labels) S (relation.eval s b.width τ e t lets))
-    (meaning : Full.Value.Meaning s b.width τ e t
-      (FoldSelections.selected (c.captureAliases estimate.values) relation estimate.budget) heads lets) :
-    ∃ xs, (xs.Nodup ∧ ∀ x, x ∈ xs ↔ x ∈ S) ∧
-      List.Forall₂ (FoldSelections.HeadRows labels s b.width τ e lets) heads xs := by
-  have selected := (FoldSelections.selected_meaning _ _ _).mp meaning |>.1
-  have terms : ∀ entry ∈ c.captureAliases estimate.values, entry.Term :=
-    fun r hr => (hc.aliases r (List.mem_filter.mp hr).1).term
-  have cover : ∀ x ∈ S, ∃ entry ∈ c.captureAliases estimate.values,
-      Mixed.Unary (completionAtom labels) {x} (entry.eval s b.width τ e t lets) := by
-    intro x hx
-    obtain ⟨entry, he, hs⟩ := captureAliases_cover hc inside bound x hx
-    exact ⟨entry, he, hs t⟩
-  obtain ⟨decode, singles, distinct, members⟩ := Selection.source_heads (Sum.inr 0)
-    (completionAtom labels).injective rows terms cover bound.card selected
-  refine ⟨heads.map decode, ⟨distinct, members⟩, ?_⟩
-  rw [List.forall₂_map_right_iff, List.forall₂_same]
-  intro entry he
-  refine ⟨(singles entry he).1, ?_⟩
-  have stable := hc.aliases entry
-    (List.mem_filter.mp (Selection.selections_members _ _ _ selected entry he)).1
-  intro u row
-  rw [← stable.rows t u row]
-  exact (singles entry he).2 row
-
-theorem selected_capture_complete
-    (hc : LexicalRows v b s τ σ labels c ρ e t lets active)
-    {estimate : Expression.Ranges.CollectionEstimate} {relation : Rel} {S : Set (Completion o)}
-    (inside : S ⊆ observedDomain b.width)
-    (bound : Ranges.CollectionBound completeIntegers estimate S)
-    (rows : Mixed.Unary (completionAtom labels) S (relation.eval s b.width τ e t lets)) :
-    ∃ heads, Full.Value.Meaning s b.width τ e t
-      (FoldSelections.selected (c.captureAliases estimate.values) relation estimate.budget) heads lets := by
-  have cover : ∀ row ∈ relation.eval s b.width τ e t lets,
-      ∃ entry ∈ c.captureAliases estimate.values, (entry.eval s b.width τ e t lets).eraseDups = [row] := by
-    intro row hr
-    obtain ⟨x, hx, rfl⟩ := (rows row).mp hr
-    obtain ⟨entry, he, hrows⟩ := captureAliases_cover hc inside bound x hx
-    exact ⟨entry, he, Mixed.unary_singleton_rows (hrows t)⟩
-  have cardBound : (relation.eval s b.width τ e t lets).toFinset.card ≤ estimate.budget := by
-    rw [Mixed.unary_card (completionAtom labels).injective rows]
-    exact bound.card
-  obtain ⟨heads, hm, _, _, equal⟩ := Selection.selections_complete
-    (c.captureAliases estimate.values) relation estimate.budget
-    (fun r hr => (hc.aliases r (List.mem_filter.mp hr).1).term) cover cardBound
-  exact ⟨heads, (FoldSelections.selected_meaning _ _ _).mpr ⟨hm, fun row => (equal row).symm⟩⟩
-
 def memberStep (next : Pass k) (c : Context n) (estimate : Expression.Ranges.CollectionEstimate)
     (op : IR.BehavioralArithmetic.Fold) (filter : Expression.Formula k (n + 1))
     (body : Expression.Integer k (n + 1)) (entry : Rel) : Result (Value Integer) := do
@@ -305,16 +253,16 @@ theorem members_observation (hm : ModelRows v b s τ σ labels)
         subst value
         exact Ranges.guardedRange_contains_identity op range
 
-def relationBranch (next : Pass k) (c : Context n) (estimate : Expression.Ranges.CollectionEstimate)
+def relationBranch (k : Nat) (next : Pass k) (c : Context n) (estimate : Expression.Ranges.CollectionEstimate)
     (op : IR.BehavioralArithmetic.Fold) (filter : Expression.Formula k (n + 1))
     (body : Expression.Integer k (n + 1)) (relation : Rel) : Result (Value Integer) :=
-  valueMapM (FoldSelections.selected (c.captureAliases estimate.values) relation estimate.budget)
+  valueMapM (foldSelect k c relation estimate)
     (members next c estimate op filter body)
 
 theorem relationBranch_built (ib : SyntaxBuilt.PassBuilt next) {rel : Rel} :
     SyntaxBuilt.Success Full.Value.Built
-      (relationBranch next c estimate op filter body rel) :=
-  SyntaxBuilt.valueMapM _ _ (FoldSelections.selected_built _ _ _)
+      (relationBranch k next c estimate op filter body rel) :=
+  SyntaxBuilt.valueMapM _ _ (SyntaxBuilt.foldSelect_built k c rel estimate)
     (fun _ => members_built ib)
 
 theorem collection_map {U : Type} {w : Nat} {atom : U → Atom}
@@ -390,22 +338,24 @@ theorem filteredFoldStep (hm : ModelRows v b s τ σ labels)
       | error err => simp [lowerStep, hr, compiled, bind, Except.bind] at success
       | ok domainValue =>
         have run : valueMapM domainValue
-            (FilteredFoldStep.relationBranch next c estimate op filter body) = .ok result := by
-          unfold FilteredFoldStep.relationBranch FilteredFoldStep.members FilteredFoldStep.memberStep FoldSelections.selected
+            (FilteredFoldStep.relationBranch k next c estimate op filter body) = .ok result := by
+          unfold FilteredFoldStep.relationBranch FilteredFoldStep.members FilteredFoldStep.memberStep
           simpa [lowerStep, hr, compiled, bind, Except.bind, pure, Except.pure] using success
         rw [SemanticsBridge.Behavioral.Expression.integer_filteredFold_eq_guarded]
         apply FilteredFoldStep.collection_map _ _
           (ih.collection hc domain domainValue _ checked varsDom compiled)
           (fun _ => FilteredFoldStep.relationBranch_built ib) ?_ run
-        intro relation S value source _ hrows branch
+        intro relation S value source hterm hrows branch
         have inside := collection_inside hm hc checked source
         have semBound := Ranges.collection_bound hm.ranges hc.ranges checked source
-        apply FoldStep.sameSource_map _ _ (FoldSelections.selected_built _ _ _)
+        have domRows : FoldSelections.DomainRows labels s b.width τ e t lets (relation, estimate) S :=
+          ⟨hrows, semBound.card, inside⟩
+        apply FoldStep.sameSource_map _ _ (SyntaxBuilt.foldSelect_built k c relation estimate)
           (fun _ => FilteredFoldStep.members_built ib) ?_
-          (FilteredFoldStep.selected_capture_complete hc inside semBound hrows) branch
+          (FoldSelections.foldSelect_complete hc domRows semBound) branch
         intro entries branchResult selected compiledMembers
         obtain ⟨xs, rep, headRows⟩ :=
-          FilteredFoldStep.selected_capture_sources hc inside semBound hrows selected
+          FoldSelections.foldSelect_sources hm hc hterm domRows semBound selected
         rw [FilteredFoldStep.fold_single_sourceValue rep op]
         have size : xs.length ≤ estimate.budget := by
           rw [FilteredFoldStep.list_length_of_rep rep]

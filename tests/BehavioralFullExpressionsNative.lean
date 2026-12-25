@@ -170,7 +170,40 @@ def sourceCases : List Case := [
       (.literal 0)) .counterexample,
   sample "full-expr-filtered-selected-undefined-body-domain" false
     (integerEqual (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) emptyExtract)
-      (.literal 0)) .domain
+      (.literal 0)) .domain,
+  sample "full-expr-filtered-two-sided-eq-true" true
+    (integerEqual
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))),
+  sample "full-expr-filtered-two-sided-lt-true" true
+    (.atom (.primitive (.less
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))
+      (.filteredFold .sum pair .truth (.extract (.set (.var 0))))))),
+  sample "full-expr-filtered-two-sided-lt-false" false
+    (.atom (.primitive (.less
+      (.filteredFold .sum pair .truth (.extract (.set (.var 0))))
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))))),
+  sample "full-expr-filtered-two-sided-undef-rhs-domain" false
+    (integerEqual
+      (.filteredFold .sum pair .truth (.extract (.set (.var 0))))
+      (.filteredFold .sum pair (integerEqual emptyExtract (.literal 0)) (.literal 1))) .domain,
+  sample "full-expr-filtered-product-neg-even" true
+    (integerEqual
+      (.filteredFold .product (.union (number (-2)) (number (-1))) .truth (.extract (.set (.var 0))))
+      (.literal 2)),
+  sample "full-expr-filtered-product-neg-odd" true
+    (integerEqual
+      (.filteredFold .product (.union (number (-2)) (number 1))
+        (equal (.set (.var 0)) (number (-2))) (.extract (.set (.var 0))))
+      (.literal (-2))),
+  { sample "full-expr-equalClosed-filtered-sum-true" true
+      (.atom (.equalClosed .this (.integer
+        (.filteredFold .sum pair (equal (.set (.var 0)) (number 2)) (.extract (.set (.var 0)))))))
+    with integerThis := true },
+  { sample "full-expr-equalClosed-filtered-sum-false" false
+      (.atom (.equalClosed .this (.integer
+        (.filteredFold .sum pair .truth (.extract (.set (.var 0)))))))
+    with integerThis := true }
 ]
 
 def cases : Except String (List (String × Bool × Module)) := sourceCases.mapM fun c => do

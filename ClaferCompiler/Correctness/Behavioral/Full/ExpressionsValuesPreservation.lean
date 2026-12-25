@@ -235,22 +235,18 @@ theorem lowerStep_collection (hm : ModelRows v b s τ σ labels)
   | ite cond a d =>
     cases bound with
     | ite condBound left right =>
-      change (do
-        let cv ← next.formula c cond
-        let av ← next.collection c a
-        let dv ← next.collection c d
-        pure (Value.conditional cv av dv)) = .ok result at success
+      dsimp only [lowerStep] at success
       cases hcnd : next.formula c cond with
-      | error err => rw [hcnd] at success; contradiction
+      | error err => simp [hcnd, bind, Except.bind] at success
       | ok cv =>
         cases ha : next.collection c a with
-        | error err => rw [hcnd, ha] at success; contradiction
+        | error err => simp [hcnd, ha, bind, Except.bind] at success
         | ok av =>
           cases hd : next.collection c d with
-          | error err => rw [hcnd, ha, hd] at success; contradiction
+          | error err => simp [hcnd, ha, hd, bind, Except.bind] at success
           | ok dv =>
-            rw [hcnd, ha, hd] at success
-            have eq : Value.conditional cv av dv = result := Except.ok.inj success
+            have eq : Value.conditional cv av dv = result := by
+              simpa [hcnd, ha, hd, bind, Except.bind, pure, Except.pure] using success
             subst result
             exact CollectionObservation.conditional
               (ih.formula hc cond cv condBound (vars.step fun _ _ h => by

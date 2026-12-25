@@ -356,16 +356,16 @@ theorem lowerFilteredFold_observation
     (varsFilt : LetAnalysis.VarsOkFormula (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) filt)
     (varsBody : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body)
     {f : SemanticsBridge.Behavioral.Expression.Meaning (Completion o) n}
-    {use : Context n → Value Integer → Result Backend.Alloy.Behavioral.Partial.Translation}
+    {use : Nat → Context n → Value Integer → Result Backend.Alloy.Behavioral.Partial.Translation}
     {result : Backend.Alloy.Behavioral.Partial.Translation}
-    (huseBuilt : ∀ sc val, Value.Built val → SyntaxBuilt.Success Partial.Built (use sc val))
+    (huseBuilt : ∀ depth sc val, Value.Built val → SyntaxBuilt.Success Partial.Built (use depth sc val))
     (hdefinedDom : f.Defined σ SemanticsBridge.Behavioral.Expression.observation ρ t →
       (SemanticsBridge.Behavioral.Expression.collection (Sets.model v) σ completeIntegers dom ρ t).isSome)
     (huseObs : ∀ (pre : Environment) (val : Value Integer) (p : Backend.Alloy.Behavioral.Partial.Translation),
       IntegerObservation s b.width τ (pre ++ e) t
         (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
           (.filteredFold op dom filt body) ρ t) val lets →
-      use (c.shift pre.length) val = .ok p →
+      use pre.length (c.shift pre.length) val = .ok p →
       FormulaObservation s b.width τ (pre ++ e) t σ
         SemanticsBridge.Behavioral.Expression.observation ρ f p lets)
     (success : lowerFilteredFold b fuel next c op dom filt body use = .ok result) :
@@ -388,7 +388,7 @@ theorem lowerFilteredFold_observation
             let shifted := c.shift depth
             let members := (List.range depth).map fun i => Rel.var (depth - 1 - i)
             let values ← members.mapM (FilteredFoldStep.memberStep next shifted estimate op filt body)
-            use shifted (integerFold op values)
+            use depth shifted (integerFold op values)
         have hmap : partialMapM domainVal (fun relation =>
             quantifyExact estimate.budget relation (depthFn relation)) = .ok result := by
           dsimp only [depthFn, FilteredFoldStep.memberStep]
@@ -400,7 +400,7 @@ theorem lowerFilteredFold_observation
           apply SyntaxBuilt.bind (Q := Partial.Built)
             (SyntaxBuilt.mapM _ _ fun entry => FilteredFoldStep.memberStep_built ib entry)
           intro values hv
-          exact huseBuilt _ _ (SyntaxBuilt.integerFold op values hv)
+          exact huseBuilt depth _ _ (SyntaxBuilt.integerFold op values hv)
         apply partialMapM_observation domainVal _ result hdomObs.built
           (fun _ relation body _ hb =>
             SyntaxBuilt.quantifyExact_built estimate.budget relation (depthFn relation)
@@ -432,15 +432,15 @@ theorem lowerFilteredFold_observation
           | error err =>
             change (((List.range depth).map fun i => Rel.var (depth - 1 - i)).mapM
               (FilteredFoldStep.memberStep next (c.shift depth) estimate op filt body) >>=
-              fun values => use (c.shift depth) (integerFold op values)) = .ok p at hp
+              fun values => use depth (c.shift depth) (integerFold op values)) = .ok p at hp
             rw [hvals] at hp
             cases hp
           | ok values =>
-            have huseEq : use (c.shift pre.length) (integerFold op values) = .ok p := by
+            have huseEq : use pre.length (c.shift pre.length) (integerFold op values) = .ok p := by
               rw [hpreLen]
               change (((List.range depth).map fun i => Rel.var (depth - 1 - i)).mapM
                 (FilteredFoldStep.memberStep next (c.shift depth) estimate op filt body) >>=
-                fun values => use (c.shift depth) (integerFold op values)) = .ok p at hp
+                fun values => use depth (c.shift depth) (integerFold op values)) = .ok p at hp
               rw [hvals] at hp
               exact hp
             have hmemOk : FilteredFoldStep.members next (c.shift depth) estimate op filt body
@@ -600,6 +600,36 @@ private theorem lowerIntegerCompare_fallback
         (ih.integer hc a x _ left varsA hx)
         (ih.integer hc d y _ right varsD hy)
 
+private theorem integerScalarCompare_observation
+    {cmp : Backend.Alloy.Comparison} {cmpSem : Int → Int → Prop}
+    (hcmp : ∀ i j, cmp.holds i j = true ↔ cmpSem i j)
+    {val : Value Integer} {src : Option Int} {aRange : IR.Expr.Interval}
+    {atom : Atom} {pre : Environment} {kVal : Int}
+    (hval : IntegerObservation s b.width τ (pre ++ (atom :: e)) t src val lets)
+    (hscalar : (Integer.scalar aRange.lower aRange.upper (.var pre.length)).eval
+      s b.width τ (pre ++ (atom :: e)) t lets = some kVal)
+    (leftSide : Bool) :
+    FormulaObservation s b.width τ (pre ++ (atom :: e)) t σ
+      SemanticsBridge.Behavioral.Expression.observation ρ
+      (.atom (fun _ _ => src.map fun z => if leftSide then cmpSem z kVal else cmpSem kVal z))
+      (val.predicate fun x =>
+        if leftSide then .compare cmp x (.scalar aRange.lower aRange.upper (.var pre.length))
+        else .compare cmp (.scalar aRange.lower aRange.upper (.var pre.length)) x) lets := by
+  apply FormulaObservation.predicate _ val _ hval.built
+    (fun _ => by split <;> exact .compare cmp _ _)
+  · intro r hr
+    obtain ⟨z, hz, _, rZ⟩ := hval.sound r hr
+    refine ⟨if leftSide then cmpSem z kVal else cmpSem kVal z, ?_, ?_⟩
+    · change src.map _ = some _
+      simp [hz]
+    · cases leftSide <;>
+        change (∃ i j, _ ∧ _ ∧ cmp.holds i j = true) ↔ _ <;>
+        simp [rZ, hscalar, hcmp]
+  · intro P hP
+    change src.map _ = some P at hP
+    obtain ⟨z, hz, _⟩ := Option.map_eq_some_iff.mp hP
+    exact hval.complete z hz
+
 -- [proof->req~compiler-behavioral-partial-lowering~1]
 theorem lowerIntegerCompare_observation
     (hm : ModelRows v b s τ σ labels)
@@ -627,29 +657,246 @@ theorem lowerIntegerCompare_observation
       varsA.push_rigid fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1.2
     have varsBody : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body :=
       varsA.push_rigid fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2
-    apply lowerFilteredFold_observation hm ih ib hc left varsDom varsFilt varsBody
-      (fun sc val hval => SyntaxBuilt.bind (ib.integer sc d) fun r hr =>
-        SyntaxBuilt.pure (SyntaxBuilt.predicate _ _ (Value.pair_built val r hval hr) (fun _ => .compare cmp _ _)))
-      ?_ ?_ success
-    · intro hdef
-      obtain ⟨P, hP⟩ := hdef
-      cases hL : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
-          (.filteredFold op dom filt body) ρ t with
-      | none => simp [SemanticsBridge.Behavioral.Expression.observation, hL, Clafer.Constraints.lift₂] at hP
-      | some z =>
-        rw [SemanticsBridge.Behavioral.Expression.integer_filteredFold] at hL
-        obtain ⟨S, hS, _⟩ := Option.bind_eq_some_iff.mp hL
-        simp [hS]
-    · intro pre val p hvalObs hp
-      cases hd : next.integer (c.shift pre.length) d with
-      | error err => simp [hd, bind, Except.bind] at hp
-      | ok y =>
-        have eq : ((val.pair y).predicate fun pair => .compare cmp pair.1 pair.2) = p := by
-          simpa [hd, bind, Except.bind, pure, Except.pure] using hp
-        subst p
-        have hcShift := hc.shift pre
-        have hy := ih.integer hcShift d y _ right varsD hd
-        exact integerComparePair_observation hcmp hvalObs hy
+    split at success
+    · rename_i op2 dom2 filt2 body2
+      have varsDom2 : LetAnalysis.VarsOkCollection active (fun i => (c.shift 1).varRigid[i]) dom2 :=
+        varsD.step fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1.1
+      have varsFilt2 : LetAnalysis.VarsOkFormula (Fin.cases true active)
+          (Fin.cases true (fun i => (c.shift 1).varRigid[i])) filt2 :=
+        varsD.push_rigid fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.1.2
+      have varsBody2 : LetAnalysis.VarsOkInteger (Fin.cases true active)
+          (Fin.cases true (fun i => (c.shift 1).varRigid[i])) body2 :=
+        varsD.push_rigid fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2
+      cases haR : integerEstimate b fuel c (.filteredFold op dom filt body) with
+      | error err => simp [haR, bind, Except.bind] at success
+      | ok aRange =>
+        have sameA := Expression.Ranges.integer_unique left (integerEstimate_certificate haR)
+        rw [sameA] at left
+        have hfitA : aRange.fits b.width = true := Expression.Ranges.integer_fits left
+        have hordA : aRange.lower ≤ aRange.upper := by
+          simp only [IR.Expr.Interval.fits, decide_eq_true_eq] at hfitA
+          exact hfitA.2.2.1
+        cases hlhs : lowerFilteredFold b fuel next (c.shift 1) op dom filt body (fun depth _ lhs =>
+            pure (lhs.predicate fun x =>
+              .compare .eq x (.scalar aRange.lower aRange.upper (.var depth)))) with
+        | error err => simp [haR, hlhs, bind, Except.bind] at success
+        | ok lhsEq =>
+          cases hrhs : lowerFilteredFold b fuel next (c.shift 1) op2 dom2 filt2 body2 (fun depth _ rhs =>
+              pure (rhs.predicate fun y =>
+                .compare cmp (.scalar aRange.lower aRange.upper (.var depth)) y)) with
+          | error err => simp [haR, hlhs, hrhs, bind, Except.bind] at success
+          | ok rhsCmp =>
+            have eqRes : Backend.Alloy.Behavioral.Partial.atom
+                (.exists_ .ints (.binary .conj lhsEq.defined rhsCmp.defined))
+                (.exists_ .ints (.binary .conj lhsEq.truth.raw rhsCmp.truth.raw)) = result := by
+              change ((do
+                let aRange ← integerEstimate b fuel c (.filteredFold op dom filt body)
+                let lhsEq ← lowerFilteredFold b fuel next (c.shift 1) op dom filt body fun depth _ lhs =>
+                  return lhs.predicate fun x =>
+                    .compare .eq x (.scalar aRange.lower aRange.upper (.var depth))
+                let rhsCmp ← lowerFilteredFold b fuel next (c.shift 1) op2 dom2 filt2 body2 fun depth _ rhs =>
+                  return rhs.predicate fun y =>
+                    .compare cmp (.scalar aRange.lower aRange.upper (.var depth)) y
+                return Backend.Alloy.Behavioral.Partial.atom
+                  (.exists_ .ints (.binary .conj lhsEq.defined rhsCmp.defined))
+                  (.exists_ .ints (.binary .conj lhsEq.truth.raw rhsCmp.truth.raw))) = .ok result) at success
+              rw [haR] at success
+              dsimp only [bind, Except.bind] at success
+              rw [hlhs] at success
+              dsimp only [bind, Except.bind] at success
+              rw [hrhs] at success
+              exact Except.ok.inj success
+            subst result
+            have hscalarAt (atom : Atom) (pre : Environment) :
+                (Integer.scalar aRange.lower aRange.upper (.var pre.length)).eval
+                  s b.width τ (pre ++ (atom :: e)) t lets =
+                some (scalarValue aRange.lower aRange.upper [[atom]]) := by
+              have hvar : (Rel.var pre.length).eval s b.width τ (pre ++ (atom :: e)) t lets = [[atom]] := by
+                change ((pre ++ (atom :: e))[pre.length]?).toList.map (fun x => [x]) = [[atom]]
+                simp
+              have hrange : aRange.Contains (scalarValue aRange.lower aRange.upper [[atom]]) := by
+                cases atom with
+                | object _ => exact ⟨le_refl _, hordA⟩
+                | integer z =>
+                  change aRange.lower ≤ (if aRange.lower ≤ z && z ≤ aRange.upper then z else aRange.lower) ∧
+                    (if aRange.lower ≤ z && z ≤ aRange.upper then z else aRange.lower) ≤ aRange.upper
+                  split
+                  · rename_i hc
+                    simpa only [Bool.and_eq_true, decide_eq_true_eq] using hc
+                  · exact ⟨le_refl _, hordA⟩
+              have hfitK := interval_fits_value aRange hfitA hrange
+              change Backend.Alloy.boundedInt b.width
+                (scalarValue aRange.lower aRange.upper ((Rel.var pre.length).eval s b.width τ (pre ++ (atom :: e)) t lets)) = _
+              rw [hvar]
+              exact (Backend.Alloy.boundedInt_some_iff b.width _).mpr hfitK
+            have hlhsObs (atom : Atom) :
+                FormulaObservation s b.width τ (atom :: e) t σ
+                  SemanticsBridge.Behavioral.Expression.observation ρ
+                  (.atom (fun _ _ => (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ
+                    completeIntegers (.filteredFold op dom filt body) ρ t).map fun z =>
+                      z = scalarValue aRange.lower aRange.upper [[atom]])) lhsEq lets := by
+              apply lowerFilteredFold_observation hm ih ib (hc.shift [atom]) left varsDom varsFilt varsBody
+                (fun _ _ val hval => SyntaxBuilt.pure (SyntaxBuilt.predicate val _ hval (fun _ => .compare .eq _ _)))
+                ?_ ?_ hlhs
+              · intro hdef
+                obtain ⟨P, hP⟩ := hdef
+                cases hL : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                    (.filteredFold op dom filt body) ρ t with
+                | none => simp [SemanticsBridge.Behavioral.Expression.observation, hL] at hP
+                | some _ =>
+                  rw [SemanticsBridge.Behavioral.Expression.integer_filteredFold] at hL
+                  obtain ⟨S, hS, _⟩ := Option.bind_eq_some_iff.mp hL
+                  simp [hS]
+              · intro pre val p hvalObs hp
+                have eqp : (val.predicate fun x =>
+                    .compare .eq x (.scalar aRange.lower aRange.upper (.var pre.length))) = p := by
+                  simpa [pure, Except.pure] using hp
+                subst p
+                simpa using integerScalarCompare_observation
+                  (cmp := .eq) (cmpSem := (· = ·)) (fun i j => by simp [Backend.Alloy.Comparison.holds])
+                  hvalObs (hscalarAt atom pre) true
+            have hrhsObs (atom : Atom) :
+                FormulaObservation s b.width τ (atom :: e) t σ
+                  SemanticsBridge.Behavioral.Expression.observation ρ
+                  (.atom (fun _ _ => (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ
+                    completeIntegers (.filteredFold op2 dom2 filt2 body2) ρ t).map fun z =>
+                      cmpSem (scalarValue aRange.lower aRange.upper [[atom]]) z)) rhsCmp lets := by
+              apply lowerFilteredFold_observation hm ih ib (hc.shift [atom]) right varsDom2 varsFilt2 varsBody2
+                (fun _ _ val hval => SyntaxBuilt.pure (SyntaxBuilt.predicate val _ hval (fun _ => .compare cmp _ _)))
+                ?_ ?_ hrhs
+              · intro hdef
+                obtain ⟨P, hP⟩ := hdef
+                cases hR : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                    (.filteredFold op2 dom2 filt2 body2) ρ t with
+                | none => simp [SemanticsBridge.Behavioral.Expression.observation, hR] at hP
+                | some _ =>
+                  rw [SemanticsBridge.Behavioral.Expression.integer_filteredFold] at hR
+                  obtain ⟨S, hS, _⟩ := Option.bind_eq_some_iff.mp hR
+                  simp [hS]
+              · intro pre val p hvalObs hp
+                have eqp : (val.predicate fun y =>
+                    .compare cmp (.scalar aRange.lower aRange.upper (.var pre.length)) y) = p := by
+                  simpa [pure, Except.pure] using hp
+                subst p
+                simpa using integerScalarCompare_observation hcmp hvalObs (hscalarAt atom pre) false
+            have hbuiltL : Partial.Built lhsEq := (hlhsObs (.integer aRange.lower)).built
+            have hbuiltR : Partial.Built rhsCmp := (hrhsObs (.integer aRange.lower)).built
+            have hintMem (z : Int) (hz : Backend.Alloy.fitsInt b.width z = true) :
+                [Atom.integer z] ∈ Rel.ints.eval s b.width τ e t lets := by
+              change [Atom.integer z] ∈ (integerAtoms b.width).map (fun x => [x])
+              exact List.mem_map.mpr ⟨.integer z, (integerAtoms_fits b.width hm.positive hm.small z).mpr hz, rfl⟩
+            have hfitLo : Backend.Alloy.fitsInt b.width aRange.lower = true :=
+              interval_fits_value aRange hfitA ⟨le_refl _, hordA⟩
+            apply FormulaObservation.atom
+              (.exists_ .ints (.binary .conj hbuiltL.defined hbuiltR.defined))
+              (.exists_ .ints (.binary .conj hbuiltL.truth.raw hbuiltR.truth.raw))
+            · rw [Encoding.holds_exists (.binary .conj hbuiltL.defined hbuiltR.defined)]
+              change (∃ atom, [atom] ∈ Rel.ints.eval s b.width τ e t lets ∧
+                  (Formula.binary .conj lhsEq.defined rhsCmp.defined).Holds s b.width τ (atom :: e) t lets) ↔
+                (Clafer.Constraints.lift₂ cmpSem
+                  (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                    (.filteredFold op dom filt body) ρ t)
+                  (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                    (.filteredFold op2 dom2 filt2 body2) ρ t)).isSome = true
+              constructor
+              · rintro ⟨atom, _, hconj⟩
+                obtain ⟨hdL, hdR⟩ := (Encoding.holds_and hbuiltL.defined hbuiltR.defined).mp hconj
+                obtain ⟨_, hL⟩ := (hlhsObs atom).defined.mp hdL
+                obtain ⟨_, hR⟩ := (hrhsObs atom).defined.mp hdR
+                obtain ⟨zL, hzL, _⟩ := Option.map_eq_some_iff.mp hL
+                obtain ⟨zR, hzR, _⟩ := Option.map_eq_some_iff.mp hR
+                simp [Clafer.Constraints.lift₂, hzL, hzR]
+              · intro his
+                obtain ⟨P, hP⟩ := Option.isSome_iff_exists.mp his
+                cases hL : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                    (.filteredFold op dom filt body) ρ t with
+                | none => simp [Clafer.Constraints.lift₂, hL] at hP
+                | some zL =>
+                  cases hR : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                      (.filteredFold op2 dom2 filt2 body2) ρ t with
+                  | none => simp [Clafer.Constraints.lift₂, hL, hR] at hP
+                  | some zR =>
+                    refine ⟨.integer aRange.lower, hintMem aRange.lower hfitLo,
+                      (Encoding.holds_and hbuiltL.defined hbuiltR.defined).mpr ⟨?_, ?_⟩⟩
+                    · exact (hlhsObs (.integer aRange.lower)).defined.mpr
+                        ⟨_, by change Option.map _ _ = some _; rw [hL]; rfl⟩
+                    · exact (hrhsObs (.integer aRange.lower)).defined.mpr
+                        ⟨_, by change Option.map _ _ = some _; rw [hR]; rfl⟩
+            · intro P hP
+              change Clafer.Constraints.lift₂ cmpSem
+                (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                  (.filteredFold op dom filt body) ρ t)
+                (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                  (.filteredFold op2 dom2 filt2 body2) ρ t) = some P at hP
+              cases hL : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                  (.filteredFold op dom filt body) ρ t with
+              | none => simp [Clafer.Constraints.lift₂, hL] at hP
+              | some zL =>
+                cases hR : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+                    (.filteredFold op2 dom2 filt2 body2) ρ t with
+                | none => simp [Clafer.Constraints.lift₂, hL, hR] at hP
+                | some zR =>
+                  have hPeq : cmpSem zL zR = P := by
+                    simpa [Clafer.Constraints.lift₂, hL, hR] using hP
+                  subst hPeq
+                  rw [Encoding.holds_exists (.binary .conj hbuiltL.truth.raw hbuiltR.truth.raw)]
+                  constructor
+                  · rintro ⟨atom, _, hconj⟩
+                    obtain ⟨hrL, hrR⟩ := (Encoding.holds_and hbuiltL.truth.raw hbuiltR.truth.raw).mp hconj
+                    have heqL : zL = scalarValue aRange.lower aRange.upper [[atom]] := by
+                      have h := ((hlhsObs atom).raw
+                        ⟨_, by change Option.map _ _ = some _; rw [hL]; rfl⟩).mp hrL
+                      simpa [Clafer.Behavioral.Formula.raw, Clafer.Behavioral.PartialObservation.canonical,
+                        Clafer.Behavioral.PartialObservation.complete,
+                        SemanticsBridge.Behavioral.Expression.observation, hL] using h
+                    have hcmpR : cmpSem (scalarValue aRange.lower aRange.upper [[atom]]) zR := by
+                      have h := ((hrhsObs atom).raw
+                        ⟨_, by change Option.map _ _ = some _; rw [hR]; rfl⟩).mp hrR
+                      simpa [Clafer.Behavioral.Formula.raw, Clafer.Behavioral.PartialObservation.canonical,
+                        Clafer.Behavioral.PartialObservation.complete,
+                        SemanticsBridge.Behavioral.Expression.observation, hR] using h
+                    rw [heqL]
+                    exact hcmpR
+                  · intro hcmpLR
+                    have hcontL := Ranges.integer_bound hm.ranges hc.ranges left hL
+                    have hfitL := interval_fits_value aRange hfitA hcontL
+                    have hscaEq : scalarValue aRange.lower aRange.upper [[Atom.integer zL]] = zL :=
+                      scalarValue_singleton [[Atom.integer zL]] rfl hcontL.1 hcontL.2
+                    refine ⟨.integer zL, hintMem zL hfitL,
+                      (Encoding.holds_and hbuiltL.truth.raw hbuiltR.truth.raw).mpr ⟨?_, ?_⟩⟩
+                    · exact ((hlhsObs (.integer zL)).raw
+                        ⟨_, by change Option.map _ _ = some _; rw [hL]; rfl⟩).mpr (by
+                        simp [Clafer.Behavioral.Formula.raw, Clafer.Behavioral.PartialObservation.canonical,
+                          Clafer.Behavioral.PartialObservation.complete,
+                          SemanticsBridge.Behavioral.Expression.observation, hL, hscaEq])
+                    · exact ((hrhsObs (.integer zL)).raw
+                        ⟨_, by change Option.map _ _ = some _; rw [hR]; rfl⟩).mpr (by
+                        simpa [Clafer.Behavioral.Formula.raw, Clafer.Behavioral.PartialObservation.canonical,
+                          Clafer.Behavioral.PartialObservation.complete,
+                          SemanticsBridge.Behavioral.Expression.observation, hR, hscaEq] using hcmpLR)
+    · apply lowerFilteredFold_observation hm ih ib hc left varsDom varsFilt varsBody
+        (fun _ sc val hval => SyntaxBuilt.bind (ib.integer sc d) fun r hr =>
+          SyntaxBuilt.pure (SyntaxBuilt.predicate _ _ (Value.pair_built val r hval hr) (fun _ => .compare cmp _ _)))
+        ?_ ?_ success
+      · intro hdef
+        obtain ⟨P, hP⟩ := hdef
+        cases hL : SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers
+            (.filteredFold op dom filt body) ρ t with
+        | none => simp [SemanticsBridge.Behavioral.Expression.observation, hL, Clafer.Constraints.lift₂] at hP
+        | some z =>
+          rw [SemanticsBridge.Behavioral.Expression.integer_filteredFold] at hL
+          obtain ⟨S, hS, _⟩ := Option.bind_eq_some_iff.mp hL
+          simp [hS]
+      · intro pre val p hvalObs hp
+        cases hd : next.integer (c.shift pre.length) d with
+        | error err => simp [hd, bind, Except.bind] at hp
+        | ok y =>
+          have eq : ((val.pair y).predicate fun pair => .compare cmp pair.1 pair.2) = p := by
+            simpa [hd, bind, Except.bind, pure, Except.pure] using hp
+          subst p
+          have hcShift := hc.shift pre
+          have hy := ih.integer hcShift d y _ right varsD hd
+          exact integerComparePair_observation hcmp hvalObs hy
   · split at success
     · rename_i op dom filt body
       have varsDom : LetAnalysis.VarsOkCollection active (fun i => c.varRigid[i]) dom :=
@@ -659,7 +906,7 @@ theorem lowerIntegerCompare_observation
       have varsBody : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body :=
         varsD.push_rigid fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2
       apply lowerFilteredFold_observation hm ih ib hc right varsDom varsFilt varsBody
-        (fun sc val hval => SyntaxBuilt.bind (ib.integer sc a) fun l hl =>
+        (fun _ sc val hval => SyntaxBuilt.bind (ib.integer sc a) fun l hl =>
           SyntaxBuilt.pure (SyntaxBuilt.predicate _ _ (Value.pair_built l val hl hval) (fun _ => .compare cmp _ _)))
         ?_ ?_ success
       · intro hdef
@@ -738,7 +985,7 @@ theorem lowerIntegerCollectionEqual_observation
         have varsBody : LetAnalysis.VarsOkInteger (Fin.cases true active) (Fin.cases true (fun i => c.varRigid[i])) body :=
           varsA.push_rigid fun _ _ h => by simp only [LetAnalysis.varUsedInteger, Bool.or_eq_false_iff] at h; exact h.2
         apply lowerFilteredFold_observation hm ih ib hc left varsDom varsFilt varsBody
-          (fun sc val hval => SyntaxBuilt.bind (ib.collection sc d) fun r hr =>
+          (fun _ sc val hval => SyntaxBuilt.bind (ib.collection sc d) fun r hr =>
             SyntaxBuilt.pure (SyntaxBuilt.predicate _ _ (Value.pair_built val r hval hr) (fun _ =>
               .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _))))
           ?_ ?_ success
@@ -842,26 +1089,29 @@ private theorem lift₂_eq_comm {x y : Option (Set (Completion o))} :
     Clafer.Constraints.lift₂ (· = ·) x y = Clafer.Constraints.lift₂ (· = ·) y x := by
   cases x <;> cases y <;> simp [Clafer.Constraints.lift₂, eq_comm]
 
-private theorem atomObs_of_eq {w : Nat}
-    {P Q : SemanticsBridge.Behavioral.Expression.Observed (Completion o) Prop n}
+theorem atomObs_of_eq {w : Nat} {n₁ n₂ : Nat}
+    {ρ₁ : Clafer.Behavioral.Environment (Completion o) n₁}
+    {ρ₂ : Clafer.Behavioral.Environment (Completion o) n₂}
+    {P : SemanticsBridge.Behavioral.Expression.Observed (Completion o) Prop n₁}
+    {Q : SemanticsBridge.Behavioral.Expression.Observed (Completion o) Prop n₂}
     {res : Backend.Alloy.Behavioral.Partial.Translation}
-    (heq : P ρ t = Q ρ t)
-    (h : FormulaObservation s w τ e t σ SemanticsBridge.Behavioral.Expression.observation ρ (.atom P) res lets) :
-    FormulaObservation s w τ e t σ SemanticsBridge.Behavioral.Expression.observation ρ (.atom Q) res lets := by
+    (heq : P ρ₁ t = Q ρ₂ t)
+    (h : FormulaObservation s w τ e t σ SemanticsBridge.Behavioral.Expression.observation ρ₁ (.atom P) res lets) :
+    FormulaObservation s w τ e t σ SemanticsBridge.Behavioral.Expression.observation ρ₂ (.atom Q) res lets := by
   refine ⟨h.built, ?_, ?_, ?_, ?_⟩
   · simpa [Clafer.Behavioral.Formula.Defined, SemanticsBridge.Behavioral.Expression.observation, heq] using h.defined
   · intro hdef
-    have hdef' : (Clafer.Behavioral.Formula.atom P).Defined σ SemanticsBridge.Behavioral.Expression.observation ρ t := by
+    have hdef' : (Clafer.Behavioral.Formula.atom P).Defined σ SemanticsBridge.Behavioral.Expression.observation ρ₁ t := by
       simpa [Clafer.Behavioral.Formula.Defined, SemanticsBridge.Behavioral.Expression.observation, heq] using hdef
     simpa [Clafer.Behavioral.Formula.raw, Clafer.Behavioral.PartialObservation.canonical,
       Clafer.Behavioral.PartialObservation.complete, SemanticsBridge.Behavioral.Expression.observation, heq] using h.raw hdef'
   · intro hdef
-    have hdef' : (Clafer.Behavioral.Formula.atom P).Defined σ SemanticsBridge.Behavioral.Expression.observation ρ t := by
+    have hdef' : (Clafer.Behavioral.Formula.atom P).Defined σ SemanticsBridge.Behavioral.Expression.observation ρ₁ t := by
       simpa [Clafer.Behavioral.Formula.Defined, SemanticsBridge.Behavioral.Expression.observation, heq] using hdef
     simpa [Clafer.Behavioral.Formula.denote, Clafer.Behavioral.PartialObservation.canonical,
       Clafer.Behavioral.PartialObservation.complete, SemanticsBridge.Behavioral.Expression.observation, heq] using h.positive hdef'
   · intro hdef
-    have hdef' : (Clafer.Behavioral.Formula.atom P).Defined σ SemanticsBridge.Behavioral.Expression.observation ρ t := by
+    have hdef' : (Clafer.Behavioral.Formula.atom P).Defined σ SemanticsBridge.Behavioral.Expression.observation ρ₁ t := by
       simpa [Clafer.Behavioral.Formula.Defined, SemanticsBridge.Behavioral.Expression.observation, heq] using hdef
     simpa [Clafer.Behavioral.Formula.denote, Clafer.Behavioral.PartialObservation.canonical,
       Clafer.Behavioral.PartialObservation.complete, SemanticsBridge.Behavioral.Expression.observation, heq] using h.negative hdef'

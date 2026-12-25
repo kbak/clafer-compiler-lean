@@ -113,7 +113,8 @@ def expressionStep (pastEnabled : Bool) (previous : Parsers) (minimum : Nat) : P
     else if ["never", "sometime", "lonce", "always"].contains t.text && minimum ≤ 2 then do
       let body ← previous.expression 3
       pattern previous t body none t.span
-    else if t.text == "if" && minimum ≤ 1 then do
+    else if t.text == "if" then do
+      if minimum > 1 then reject t "parser.precedence" "parenthesize the conditional expression"
       let condition ← previous.expression 1
       let _ ← expect "then"
       let yes ← previous.expression 1

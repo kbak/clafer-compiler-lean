@@ -286,9 +286,9 @@ theorem lowerFilteredFold_built (c : Expressions.Context n)
     (domain : IR.Behavioral.Expression.Collection k n)
     (filter : IR.Behavioral.Expression.Formula k (n + 1))
     (body : IR.Behavioral.Expression.Integer k (n + 1))
-    (use : Expressions.Context n → Backend.Alloy.Behavioral.Full.Value Integer →
+    (use : Nat → Expressions.Context n → Backend.Alloy.Behavioral.Full.Value Integer →
       Expressions.Result Backend.Alloy.Behavioral.Partial.Translation)
-    (huse : ∀ sc val, Value.Built val → Success Partial.Built (use sc val)) :
+    (huse : ∀ depth sc val, Value.Built val → Success Partial.Built (use depth sc val)) :
     Success Partial.Built (Expressions.lowerFilteredFold b fuel next c op domain filter body use) := by
   apply bind_any (Q := Partial.Built)
   intro estimate
@@ -304,20 +304,34 @@ theorem lowerFilteredFold_built (c : Expressions.Context n)
         bind (ih.integer ((c.shift depth).push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) body)
           (fun val hv => pure (integerGuarded op hc hv))))
   intro values hv
-  exact huse (c.shift depth) (Backend.Alloy.Behavioral.Full.integerFold op values) (integerFold op values hv)
+  exact huse depth (c.shift depth) (Backend.Alloy.Behavioral.Full.integerFold op values) (integerFold op values hv)
 
 theorem lowerIntegerCompare_built (c : Expressions.Context n) (cmp : Backend.Alloy.Comparison)
     (a d : IR.Behavioral.Expression.Integer k n) :
     Success Partial.Built (Expressions.lowerIntegerCompare b fuel next c cmp a d) := by
   unfold Expressions.lowerIntegerCompare
   split
-  · apply lowerFilteredFold_built ih b fuel
-    intro sc lhs hl
-    exact bind (ih.integer sc _) (fun right hr =>
-      pure (predicate _ _ (Value.pair_built lhs right hl hr) (fun _ => .compare _ _ _)))
+  · split
+    · apply bind_any (Q := Partial.Built)
+      intro aRange
+      apply bind (Q := Partial.Built)
+        (lowerFilteredFold_built ih b fuel (c.shift 1) _ _ _ _ _ fun _ _ lhs hl =>
+          pure (predicate lhs _ hl (fun _ => .compare _ _ _)))
+      intro lhsEq hl
+      apply bind (Q := Partial.Built)
+        (lowerFilteredFold_built ih b fuel (c.shift 1) _ _ _ _ _ fun _ _ rhs hr =>
+          pure (predicate rhs _ hr (fun _ => .compare _ _ _)))
+      intro rhsCmp hr
+      exact pure (Partial.atom_built
+        (.exists_ _ (.binary .conj hl.defined hr.defined))
+        (.exists_ _ (.binary .conj hl.truth.raw hr.truth.raw)))
+    · apply lowerFilteredFold_built ih b fuel
+      intro _ sc lhs hl
+      exact bind (ih.integer sc _) (fun right hr =>
+        pure (predicate _ _ (Value.pair_built lhs right hl hr) (fun _ => .compare _ _ _)))
   · split
     · apply lowerFilteredFold_built ih b fuel
-      intro sc rhs hr
+      intro _ sc rhs hr
       exact bind (ih.integer sc _) (fun left hl =>
         pure (predicate _ _ (Value.pair_built left rhs hl hr) (fun _ => .compare _ _ _)))
     · exact bind (ih.integer c a) (fun left hl => bind (ih.integer c d)
@@ -333,13 +347,32 @@ theorem lowerIntegerCollectionEqual_built (c : Expressions.Context n)
   intro dEst
   split
   · apply lowerFilteredFold_built ih b fuel
-    intro sc lhs hl
+    intro _ sc lhs hl
     exact bind (ih.collection sc d) (fun right hr =>
       pure (predicate _ _ (Value.pair_built lhs right hl hr) (fun _ =>
         .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _))))
   · exact bind (ih.integer c a) (fun left hl => bind (ih.collection c d)
       (fun right hr => pure (predicate _ _ (Value.pair_built left right hl hr) (fun _ =>
         .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _)))))
+
+theorem lowerEqualClosedInteger_built (c : Expressions.Context n)
+    (a : IR.Behavioral.SetExpr k n) (dInt : IR.Behavioral.Expression.Integer k 0) :
+    Success Partial.Built (Expressions.lowerEqualClosedInteger b fuel next c a dInt) := by
+  unfold Expressions.lowerEqualClosedInteger
+  apply bind_any (Q := Partial.Built)
+  intro left
+  apply bind_any (Q := Partial.Built)
+  intro aEst
+  apply bind_any (Q := Partial.Built)
+  intro dRange
+  split
+  · apply lowerFilteredFold_built ih b fuel
+    intro depth _ rhs hr
+    exact pure (predicate rhs _ hr (fun _ =>
+      .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _)))
+  · exact bind (ih.integer c.close dInt) (fun rhs hr =>
+      pure (predicate rhs _ hr (fun _ =>
+        .binary .conj (.binary .conj (.mult _ _) (.subset _ _)) (.compare _ _ _))))
 
 theorem lowerStep_predicate (c : Expressions.Context n) (a : IR.Behavioral.Expression.Predicate k n) :
     Success Partial.Built ((Expressions.lowerStep v b fuel next).predicate c a) := by
@@ -419,7 +452,7 @@ theorem lowerStep_integer (c : Expressions.Context n) (a : IR.Behavioral.Express
     intro domainVal hd
     apply valueMapM _ _ hd
     intro relation
-    apply valueMapM _ _ (selectionChecked (c.captureAliases estimate.values) relation estimate.budget)
+    apply valueMapM _ _ (foldSelect_built k c relation estimate)
     intro members
     apply bind (Q := Value.Built) (mapM _ members (fun entry =>
       bind (ih.formula (c.push entry (IR.Behavioral.Expression.Ranges.singleton estimate)) filter)
@@ -437,11 +470,19 @@ theorem lowerStep_atom (c : Expressions.Context n) (a : IR.Behavioral.Expression
   cases a with
   | primitive a => exact ih.predicate c a
   | equalClosed left right =>
-    apply bind_any (Q := Partial.Built)
-    intro left
-    apply bind (Q := Partial.Built) (ih.collection _ right)
-    intro right hr
-    exact pure (predicate right _ hr (fun _ => .equal _ _))
+    change Success Partial.Built (match right with
+      | .integer dInt => Expressions.lowerEqualClosedInteger b fuel next c left dInt
+      | _ => do
+        let left ← next.set c left
+        let right ← next.collection c.close right
+        return right.predicate (fun r => .equal left r))
+    split
+    · exact lowerEqualClosedInteger_built ih b fuel c left _
+    · apply bind_any (Q := Partial.Built)
+      intro left
+      apply bind (Q := Partial.Built) (ih.collection _ _)
+      intro right hr
+      exact pure (predicate right _ hr (fun _ => .equal _ _))
   | inContext domain body =>
     apply bind_any (Q := Partial.Built)
     intro domain

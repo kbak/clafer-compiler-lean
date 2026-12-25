@@ -135,6 +135,10 @@ def countTruth (q : Grouped.Count) (ps : List Temporal.Formula) : Temporal.Formu
        (.binary .conj zeroCount p))) (Temporal.Formula.truth, Temporal.Formula.falsity)
   match q with | .one => counts.2 | .lone => .binary .disj counts.1 counts.2
 
+def setEstimate (b : Expression.Ranges.Inputs k) (fuel : Nat) (c : Context n) (a : SetExpr k n) :
+    Result Expression.Ranges.CollectionEstimate := do
+  return (← (Expression.Ranges.analyzeAt b fuel).set a c.estimates).val
+
 def collectionEstimate (b : Expression.Ranges.Inputs k) (fuel : Nat) (c : Context n) (a : Expression.Collection k n) :
     Result Expression.Ranges.CollectionEstimate := do
   return (← (Expression.Ranges.analyzeAt b fuel).collection a c.estimates).val
@@ -199,7 +203,7 @@ def lowerFilteredFold (b : Expression.Ranges.Inputs k) (fuel : Nat) (next : Pass
     (c : Context n) (op : IR.BehavioralArithmetic.Fold)
     (domain : Expression.Collection k n) (filter : Expression.Formula k (n + 1))
     (body : Expression.Integer k (n + 1))
-    (use : Context n → Value Temporal.Integer → Result Partial.Translation) :
+    (use : Nat → Context n → Value Temporal.Integer → Result Partial.Translation) :
     Result Partial.Translation := do
   let estimate ← collectionEstimate b fuel c domain
   let domainValue ← next.collection c domain
@@ -212,18 +216,32 @@ def lowerFilteredFold (b : Expression.Ranges.Inputs k) (fuel : Nat) (next : Pass
         let cond ← next.formula elemCtx filter
         let val ← next.integer elemCtx body
         return integerGuarded op cond val
-      use shifted (integerFold op values)
+      use depth shifted (integerFold op values)
 
 def lowerIntegerCompare (b : Expression.Ranges.Inputs k) (fuel : Nat) (next : Pass k)
     (c : Context n) (cmp : Backend.Alloy.Comparison)
     (a d : Expression.Integer k n) : Result Partial.Translation :=
   match a with
   | .filteredFold op dom filt body =>
-    lowerFilteredFold b fuel next c op dom filt body fun sc lhs =>
-      return (lhs.pair (← next.integer sc d)).predicate (fun (x, y) => .compare cmp x y)
+    match d with
+    | .filteredFold op2 dom2 filt2 body2 => do
+      let aRange ← integerEstimate b fuel c a
+      let shifted := c.shift 1
+      let lhsEq ← lowerFilteredFold b fuel next shifted op dom filt body fun depth _ lhs =>
+        return lhs.predicate fun x =>
+          .compare .eq x (.scalar aRange.lower aRange.upper (.var depth))
+      let rhsCmp ← lowerFilteredFold b fuel next shifted op2 dom2 filt2 body2 fun depth _ rhs =>
+        return rhs.predicate fun y =>
+          .compare cmp (.scalar aRange.lower aRange.upper (.var depth)) y
+      return Partial.atom
+        (.exists_ .ints (.binary .conj lhsEq.defined rhsCmp.defined))
+        (.exists_ .ints (.binary .conj lhsEq.truth.raw rhsCmp.truth.raw))
+    | _ =>
+      lowerFilteredFold b fuel next c op dom filt body fun _ sc lhs =>
+        return (lhs.pair (← next.integer sc d)).predicate (fun (x, y) => .compare cmp x y)
   | _ => match d with
     | .filteredFold op dom filt body =>
-      lowerFilteredFold b fuel next c op dom filt body fun sc rhs =>
+      lowerFilteredFold b fuel next c op dom filt body fun _ sc rhs =>
         return ((← next.integer sc a).pair rhs).predicate (fun (x, y) => .compare cmp x y)
     | _ =>
       return ((← next.integer c a).pair (← next.integer c d)).predicate (fun (x, y) => .compare cmp x y)
@@ -240,10 +258,29 @@ def lowerIntegerCollectionEqual (b : Expression.Ranges.Inputs k) (fuel : Nat) (n
       (.compare .eq x (.scalar range.lower range.upper rel))
   match a with
   | .filteredFold op dom filt body =>
-    lowerFilteredFold b fuel next c op dom filt body fun sc lhs =>
+    lowerFilteredFold b fuel next c op dom filt body fun _ sc lhs =>
       return (lhs.pair (← next.collection sc d)).predicate fun (x, rel) => check x rel
   | a =>
     return ((← next.integer c a).pair (← next.collection c d)).predicate fun (x, rel) => check x rel
+
+def lowerEqualClosedInteger (b : Expression.Ranges.Inputs k) (fuel : Nat) (next : Pass k)
+    (c : Context n) (a : SetExpr k n) (dInt : Expression.Integer k 0) :
+    Result Partial.Translation := do
+  let left ← next.set c a
+  let aEst ← setEstimate b fuel c a
+  let dRange ← integerEstimate b fuel c.close dInt
+  let range := Expression.Ranges.hull dRange aEst.values
+  let check := fun (depth : Nat) (x : Temporal.Integer) =>
+    let rel := Behavioral.shift depth left
+    Temporal.Formula.binary .conj
+      (.binary .conj (.mult .one rel) (.subset rel .ints))
+      (.compare .eq x (.scalar range.lower range.upper rel))
+  match dInt with
+  | .filteredFold op dom filt body =>
+    lowerFilteredFold b fuel next c.close op dom filt body fun depth _ rhs =>
+      return rhs.predicate (check depth)
+  | _ =>
+    return (← next.integer c.close dInt).predicate (check 0)
 
 -- [impl->req~compiler-behavioral-partial-lowering~1]
 def lowerStep (v : IR.BehavioralStructural.Validated k) (b : Expression.Ranges.Inputs k) (fuel : Nat) (next : Pass k) : Pass k where
@@ -313,8 +350,7 @@ def lowerStep (v : IR.BehavioralStructural.Validated k) (b : Expression.Ranges.I
       let estimate ← collectionEstimate b fuel c domain
       let domainValue ← next.collection c domain
       valueMapM domainValue fun relation => do
-        let choices := (Value.selections (c.captureAliases estimate.values) relation estimate.budget).bind fun heads =>
-          ⟨[(.equal relation (Full.union heads), heads)]⟩
+        let choices := foldSelect k c relation estimate
         valueMapM choices fun members => do
           let values ← members.mapM fun alias => do
             let elemCtx := c.push alias (Expression.Ranges.singleton estimate)
@@ -347,9 +383,12 @@ def lowerStep (v : IR.BehavioralStructural.Validated k) (b : Expression.Ranges.I
     match a with
     | .primitive a => next.predicate c a
     | .equalClosed a d =>
-      let left ← next.set c a
-      let right ← next.collection c.close d
-      return right.predicate (fun r => .equal left r)
+      match d with
+      | .integer dInt => lowerEqualClosedInteger b fuel next c a dInt
+      | _ =>
+        let left ← next.set c a
+        let right ← next.collection c.close d
+        return right.predicate (fun r => .equal left r)
     | .inContext d a =>
       let domain ← next.set c d
       let shifted := c.shift 1

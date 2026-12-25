@@ -60,7 +60,7 @@ theorem lowerAt_preserves (model : ModelRows v b s τ σ labels) (fuel depth : N
         | primitive bound =>
           exact ih.predicate hc a result bound
             (vars.step fun _ _ h => h) success
-      | equalClosed a d => exact equalClosedStep model ih hc bound vars success
+      | equalClosed a d => exact equalClosedStep model ih built hc bound vars success
       | inContext d a => exact inContextStep model ih hc bound vars success
       | count q arity disjoint d a => exact countStep model ih built hc bound vars success
     · intro n c ρ e t lets active hc a result bound vars success
