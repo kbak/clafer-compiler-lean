@@ -63,6 +63,8 @@ def encode (r : Request k) (budget : Nat) (warnings : List Frontend.Behavioral.W
       ("source", spanJson c.source), ("body", (← pass.formula c.body).json)]
   let command ← match r.command with
     | .check i => pure (Json.mkObj [("kind", toJson "check"), ("assertion", toJson i.val)])
+    | .checkAll indices => pure (Json.mkObj [("kind", toJson "checkAll"),
+        ("assertions", toJson (indices.map Fin.val))])
     | .run cs => do pure (Json.mkObj [("kind", toJson "run"), ("scenario", toJson (← cs.mapM property))])
   return Json.mkObj <| [("version", toJson (if legacy then "clafer-explicit-core/1" else "clafer-explicit-core/2")),
     ("profile", toJson profile),
@@ -153,6 +155,13 @@ def decode (file text : String) : Except Diagnostic (Σ k, Input k) := do
         let i ← natural (← field cmd "assertion")
         if h : i < model.assertions.length then pure (Properties.Command.check ⟨i, h⟩)
         else throw (bad cmd "assertion index is out of range")
+      | "checkAll" => do
+        closed cmd ["kind", "assertions"]
+        let raw ← array natural (← field cmd "assertions")
+        let indices ← raw.toList.mapM fun i =>
+          if h : i < model.assertions.length then pure (⟨i, h⟩ : Fin model.assertions.length)
+          else throw (bad cmd "assertion index is out of range")
+        pure (Properties.Command.checkAll indices)
       | _ => throw (bad cmd "unknown command")
     return ⟨k, ⟨⟨model, command⟩, (← array warning (← field n "warnings")).toList, profile⟩⟩
   else throw (bad n "each declaration requires one modifier list")

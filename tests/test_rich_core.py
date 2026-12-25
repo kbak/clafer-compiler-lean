@@ -211,6 +211,31 @@ class ExplicitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertEqual(json.loads(result.stderr)['code'], 'explicit.intent-unavailable')
 
+    # [utest->req~compiler-behavioral-property-commands~1]
+    def test_check_all_explicit_core_round_trip(self):
+        source = 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n'
+        target = self.ok(source, 3, 'alloy', extra=['--check-all']).stdout
+        core_bytes = self.ok(source, 3, 'core-json', extra=['--check-all']).stdout
+        core = json.loads(core_bytes)
+        self.assertEqual(core['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertEqual(self.ok(core_bytes.decode(), 3, 'core-json', explicit=True).stdout, core_bytes)
+        self.assertEqual(self.ok(core_bytes.decode(), 3, 'alloy', explicit=True).stdout, target)
+        # Subset and empty batches replay through explicit core.
+        subset = copy.deepcopy(core)
+        subset['command'] = {'kind': 'checkAll', 'assertions': [1]}
+        self.assertEqual(json.loads(self.ok(json.dumps(subset), 3, 'core-json', explicit=True).stdout)['command'],
+                         {'kind': 'checkAll', 'assertions': [1]})
+        empty = copy.deepcopy(core)
+        empty['command'] = {'kind': 'checkAll', 'assertions': []}
+        empty_alloy = self.ok(json.dumps(empty), 3, 'alloy', explicit=True).stdout
+        self.assertIn(b'\ncheck { ( no none ) }', empty_alloy)
+        # Out-of-range assertion indices and extra command fields are rejected.
+        for bad_cmd in [{'kind': 'checkAll', 'assertions': [0, 2]},
+                        {'kind': 'checkAll', 'assertions': [0], 'extra': True}]:
+            bad = copy.deepcopy(core)
+            bad['command'] = bad_cmd
+            self.assertEqual(self.call(json.dumps(bad), 3, explicit=True).returncode, 2)
+
     def test_warning_does_not_reject_conflicting_model(self):
         result = self.ok('P\n  r -> int ? := 1 ++ 2\n', 3, 'rich-json')
         warning = json.loads(result.stderr)

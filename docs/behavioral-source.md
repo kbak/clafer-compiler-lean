@@ -19,8 +19,10 @@ uses the same commands and adds authored timing choices to these bounds.
 
 ## Reuse and boundaries
 
-`Frontend.Behavioral.parseAndElaborate`, `Elaborated.check` and `Elaborated.run`
-already provide model, assertion and scenario requests with source ownership.
+`Frontend.Behavioral.parseAndElaborate`, `Elaborated.check`,
+`Elaborated.checkAll`, `Elaborated.checkBatch` and `Elaborated.run`
+already provide model, single-assertion, batch-assertion and scenario requests
+with source ownership.
 `Backend.Alloy.Behavioral.Full.compile` supplies checked full-profile lowering;
 its existing frontend soundness and bounded-completeness theorems cover the
 in-memory composition. `Temporal.Text.render` checks reconstruction and retains
@@ -78,19 +80,28 @@ resolved `compile-behavioral-ir` retain their existing protocols. For example:
 ```sh
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output model.als
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output check.als --assertion 0
+clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output check-all.als --check-all
 clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --output run.als --scenario scenario.cfr --owner 1
 ```
 
 The default command searches for a model. `--assertion N` selects a zero-based
 assertion and emits a counterexample search: an undefined or false property at
-any applicable live context violates the universal assertion. `--scenario FILE`
-adds constraints to the model; `--owner ID` selects their declaration context,
-with root as the default. Assertions are never silently added as model facts.
-A scenario file accepts constraints, not declarations or additional assertions.
-The two property options are mutually exclusive. At most one input, bounds or
-scenario stream may be `-`. Output `-` writes stdout; file output uses the shared
-atomic replacement route. `--format json` includes the actual Alloy text,
-resolved expression inspection, declaration/field maps and source byte spans.
+any applicable live context violates the universal assertion. `--check-all`
+selects every authored assertion in source order and emits a single
+conjunction-first counterexample search (`check { A_0 and A_1 and ... }`),
+preserving strict definedness and parent cancellation across mixed root and
+nested owners while checking range admission for every selected assertion at the
+shared bitwidth. When a model has no assertions, `--check-all` emits the vacuous
+empty batch (`check { ( no none ) }`). `--scenario FILE` adds constraints to the
+model; `--owner ID` selects their declaration context, with root as the default.
+Assertions are never silently added as model facts. A scenario file accepts
+constraints, not declarations or additional assertions. The query options
+`--assertion`, `--check-all` and `--scenario` are mutually exclusive. At most
+one input, bounds or scenario stream may be `-`. Output `-` writes stdout; file
+output uses the shared atomic replacement route. `--format json` includes the
+actual Alloy text, resolved expression inspection, declaration/field maps and
+source byte spans; its `command` field is `{"kind": "run"}`,
+`{"kind": "check", "assertion": N}` or `{"kind": "checkAll", "assertions": [...]}`.
 
 For the source `A ?`, a complete bounds document is:
 

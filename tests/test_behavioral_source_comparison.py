@@ -13,6 +13,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts/comparison'))
 import behavioral_source as bs
+from behavioral_observation import Undefined
 from behavioral_source_cases import absence_cases, case, features, patterns
 from behavioral_initializer_cases import clock_cases, initializers
 from behavioral_past_cases import past_cases
@@ -546,3 +547,112 @@ class BehavioralSourceComparisonTests(unittest.TestCase):
             mutated=copy.deepcopy(trace);change(mutated)
             with self.subTest(name=name), self.assertRaisesRegex(ValueError,'native trace decode failed'):
                 self.runtime.decode(work,mutated,name)
+
+    # [utest->req~compiler-behavioral-property-commands~1]
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_batch_assertion_checking(self):
+        def unfixed_solve(name, source, decl_count, *, objects=5, width=4, interval=(0, 1), steps=1,
+                          decl_sizes=None, profile='behavioral-0.5.8/v2', empty_override=False):
+            directory = self.output / ('batch-' + name)
+            directory.mkdir()
+            sizes = decl_sizes if decl_sizes is not None else [1 if i == 0 else objects for i in range(decl_count)]
+            b = dict(version='clafer-behavioral-bounds/2', profile=profile,
+                     objects=objects, bitwidth=width, minSteps=steps, maxSteps=steps,
+                     declarations=[dict(id=i, size=sizes[i], exact=False)
+                                   for i in range(decl_count)],
+                     integers=dict(lower=interval[0], upper=interval[1]))
+            p = self.runtime.compile(directory, dict(source=source, bounds=b, query=dict(kind='checkAll')))
+            alloy_text = p['alloy']
+            if empty_override:
+                core_file = directory / 'core.json'
+                bs.tc.run([self.runtime.compiler, 'compile-behavioral-source', directory / 'input.cfr',
+                           '--bounds', directory / 'bounds.json', '--check-all',
+                           '--format', 'core-json', '--output', core_file], directory, 'export-core')
+                core = bs.temporal.read(core_file)
+                core['command'] = dict(kind='checkAll', assertions=[])
+                bs.oracle.write(core_file, core)
+                bs.tc.run([self.runtime.compiler, 'compile-behavioral-explicit', core_file,
+                           '--bounds', directory / 'bounds.json', '--format', 'alloy',
+                           '--output', directory / 'empty.als'], directory, 'compile-empty')
+                alloy_text = (directory / 'empty.als').read_text()
+            solve_dir = directory / 'solver'
+            solve_dir.mkdir()
+            (solve_dir / 'model.als').write_text(alloy_text)
+            request = dict(command_index=0, overall=1, bitwidth=p['bitwidth'],
+                           min_steps=p['minSteps'], max_steps=p['maxSteps'],
+                           identities={sig: dict(count=s['count'], exact=s['exact'])
+                                       for sig, s in p['scopes'].items()})
+            answer = bs.temporal.solve(self.runtime.runtime, self.runtime.api, solve_dir, request,
+                                       timeout=120, heap_mb=512, integer_fields=[bs.SCALAR])
+            bs.oracle.write(solve_dir / 'result.json', answer)
+            self.assertEqual(answer['status'], 'ok', answer)
+            self.assertTrue(answer['original_command']['check'])
+            return directory, p, answer
+
+        # 1. Multi-assertion (root + nested) where all assertions hold -> Alloy UNSAT.
+        _, p_hold, ans_hold = unfixed_solve(
+            'all-hold', 'P 2..2\n  A\n  assert [some A]\nassert [some P]\n', 3)
+        self.assertEqual(p_hold['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertEqual(ans_hold['outcome'], 'bounded_unsat', ans_hold)
+
+        # 2. Multi-assertion (root + nested) where nested fails -> Alloy SAT,
+        #    decoding to a valid source counterexample of the failing assertion.
+        dir_fail, p_fail, ans_fail = unfixed_solve(
+            'nested-fails', 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n', 3)
+        self.assertEqual(ans_fail['outcome'], 'sat', ans_fail)
+        decoded_fail = self.runtime.decode(dir_fail, ans_fail['trace'], 'witness')
+        obs_fail = bs.Observation(p_fail, decoded_fail)
+        self.assertEqual(obs_fail.check(), dict(status='satisfied', structural=True))
+        outcomes = [obs_fail.attached(a) for a in p_fail['resolved']['assertions']]
+        self.assertTrue(any(not ok for ok in outcomes), outcomes)
+        self.assertTrue(any(ok for ok in outcomes), outcomes)
+
+        # 3. Strict definedness (D3) failure in a multi-assertion batch -> Alloy SAT,
+        #    decoding to a valid source trace where the nested assertion is Undefined
+        #    even though its disjunct (`some P`) is unconditionally true.
+        dir_undef, p_undef, ans_undef = unfixed_solve(
+            'strict-definedness-fails',
+            'P\n  v -> int ?\n  assert [initially (all x : v | X (sum x = 0 || some P))]\nassert [some P]\n',
+            3, objects=3, width=3, interval=(0, 0), steps=2, decl_sizes=[1, 1, 1])
+        self.assertEqual(ans_undef['outcome'], 'sat', ans_undef)
+        decoded_undef = self.runtime.decode(dir_undef, ans_undef['trace'], 'witness')
+        obs_undef = bs.Observation(p_undef, decoded_undef)
+        self.assertEqual(obs_undef.check(), dict(status='satisfied', structural=True))
+        saw_true, saw_undef = False, False
+        for a in p_undef['resolved']['assertions']:
+            try:
+                if obs_undef.attached(a):
+                    saw_true = True
+            except Undefined:
+                saw_undef = True
+        self.assertTrue(saw_true and saw_undef, (saw_true, saw_undef))
+
+        # Mandatory control: with v always present, the exact same assertions hold (UNSAT).
+        _, _, ans_def = unfixed_solve(
+            'strict-definedness-holds',
+            'P\n  v -> int\n  assert [initially (all x : v | X (sum x = 0 || some P))]\nassert [some P]\n',
+            3, objects=3, width=3, interval=(0, 0), steps=2, decl_sizes=[1, 1, 1])
+        self.assertEqual(ans_def['outcome'], 'bounded_unsat', ans_def)
+
+        # 4. Empty batch [] vacuously holds (check true -> UNSAT), both from a
+        #    zero-assertion model and from an explicit empty batch on a failing model.
+        _, p_empty, ans_empty = unfixed_solve('empty-zero-assertions', 'P\n  A ?\n', 3, objects=3)
+        self.assertEqual(p_empty['command'], {'kind': 'checkAll', 'assertions': []})
+        self.assertEqual(ans_empty['outcome'], 'bounded_unsat', ans_empty)
+        _, _, ans_empty_core = unfixed_solve(
+            'empty-explicit-batch', 'P\n  A ?\n  assert [some A]\n', 3, objects=3,
+            profile='behavioral-rich-core/1', empty_override=True)
+        self.assertEqual(ans_empty_core['outcome'], 'bounded_unsat', ans_empty_core)
+
+        # 5. Exact candidate comparison & replay for checkAll (counterexample vs passing trace).
+        source = 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n'
+        ce_case = case(source, 3, [(1, 1, 0), (2, 1, 0), (3, 2, 1)], [[1, 2, 3]],
+                       query=dict(kind='checkAll'))
+        ce_out = self.output / 'batch-exact-counterexample'
+        ce_res = self.runtime.compare(ce_case, ce_out)
+        self.assertEqual(ce_res, dict(status='complete', source='satisfied', target='sat', directions=[]))
+        self.assertEqual(bs.replay(self.runtime, ce_out, self.output / 'batch-exact-counterexample-replay'), ce_res)
+        ok_case = case(source, 3, [(1, 1, 0), (2, 1, 0), (3, 2, 1), (4, 2, 2)], [[1, 2, 3, 4]],
+                       query=dict(kind='checkAll'))
+        ok_res = self.runtime.compare(ok_case, self.output / 'batch-exact-holds')
+        self.assertEqual(ok_res, dict(status='complete', source='violated', target='bounded_unsat', directions=[]))

@@ -226,6 +226,24 @@ def Elaborated.check {source : Document} (e : Elaborated source) (index : Nat) :
   else .error (Resolution.errorAt ⟨"", ⟨source.file, 0, 0⟩, 1, 1, 1⟩
     "behavioral.assertion-index" "No assertion at this index.")
 
+-- [impl->req~compiler-behavioral-property-commands~1]
+/-- Select every authored assertion in source order for conjunction-first batch
+checking without source-negating any body. An empty assertion list yields `[]`. -/
+def Elaborated.checkAll {source : Document} (e : Elaborated source) :
+    Properties.Request e.declarations.resolved.count (Expression.Atom e.declarations.resolved.count) (Expression.Collection e.declarations.resolved.count) :=
+  ⟨e.model, .checkAll (List.finRange e.model.assertions.length)⟩
+
+-- [impl->req~compiler-behavioral-property-commands~1]
+/-- Select a caller-chosen batch of authored assertion indices without
+source-negating any body; counterexamples negate the complete conjunction. -/
+def Elaborated.checkBatch {source : Document} (e : Elaborated source) (indices : List Nat) :
+    Except Diagnostic (Properties.Request e.declarations.resolved.count (Expression.Atom e.declarations.resolved.count) (Expression.Collection e.declarations.resolved.count)) := do
+  let selected ← indices.mapM fun index =>
+    if h : index < e.model.assertions.length then .ok (⟨index, h⟩ : Fin e.model.assertions.length)
+    else .error (Resolution.errorAt ⟨"", ⟨source.file, 0, 0⟩, 1, 1, 1⟩
+      "behavioral.assertion-index" "No assertion at this index.")
+  return ⟨e.model, .checkAll selected⟩
+
 /-- Caller-selected scenario attachment is a bounded declaration ID from the
 model. Its source contains ordinary bracketed constraints and explicit anchors.
 No implicit anchor or declaration copying changes the scenario's meaning. -/

@@ -27,12 +27,16 @@ def model {U : Type u} (m : Model k A D)
   Clafer.Behavioral.Properties.Model.behavioral (BehavioralStructural.interpret m.structural.core)
     (Modifiers.declared m.modifiers) O (constraints am dm m.structural.core m.constraints)
 
-/-- Universal assertions and existential scenario requests use distinct upstream
-judgments. Counterexample search negates the entire interpreted property. -/
+-- [impl->req~compiler-behavioral-property-commands~1]
+/-- Universal assertions (single or batched) and existential scenario requests
+use distinct upstream judgments. Counterexample search negates the entire
+interpreted property (or conjunction of interpreted properties). -/
 def request {U : Type u} (r : Request k A D)
     (O : Clafer.Behavioral.Trace (Fin k) U → Clafer.Behavioral.PartialObservation A' D' U) : Prop :=
   match r.command with
   | .check i => (model am dm r.model O).Asserts
+      (constraint am dm r.model.structural.core r.model.assertions[i])
+  | .checkAll indices => ∀ i ∈ indices, (model am dm r.model O).Asserts
       (constraint am dm r.model.structural.core r.model.assertions[i])
   | .run additional => (model am dm r.model O).Possible
       (constraints am dm r.model.structural.core additional)
@@ -60,5 +64,19 @@ theorem assertion_failure {U : Type u} (m : Model k A D) (a : Constraint k A D)
     (∃ τ, (model am dm m O).Counterexample (constraint am dm m.structural.core a) τ) ↔
       ¬ (model am dm m O).Asserts (constraint am dm m.structural.core a) :=
   Clafer.Behavioral.Properties.Model.counterexample_iff _ _
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+theorem assertions_failure {U : Type u} (m : Model k A D)
+    (indices : List (Fin m.assertions.length))
+    (O : Clafer.Behavioral.Trace (Fin k) U → Clafer.Behavioral.PartialObservation A' D' U) :
+    (∃ τ, ∃ i ∈ indices, (model am dm m O).Counterexample
+        (constraint am dm m.structural.core m.assertions[i]) τ) ↔
+      ¬ ∀ i ∈ indices, (model am dm m O).Asserts
+        (constraint am dm m.structural.core m.assertions[i]) := by
+  classical
+  simp only [Clafer.Behavioral.Properties.Model.Counterexample,
+    Clafer.Behavioral.Properties.Model.Asserts, not_forall]
+  exact ⟨fun ⟨τ, i, hi, hsat, hnot⟩ => ⟨i, hi, τ, hsat, hnot⟩,
+    fun ⟨i, hi, τ, hsat, hnot⟩ => ⟨τ, i, hi, hsat, hnot⟩⟩
 
 end ClaferCompiler.SemanticsBridge.Behavioral.Properties

@@ -31,7 +31,7 @@ def usage : String := "usage: clafer-compiler --version | --help\n" ++
   "       clafer-compiler compile-behavioral-ir INPUT --bounds BOUNDS --output OUTPUT\n" ++
   "       clafer-compiler compile-behavioral-source INPUT --bounds BOUNDS --output OUTPUT\n" ++
   "       clafer-compiler compile-behavioral-explicit INPUT --bounds BOUNDS --output OUTPUT\n" ++
-  "         [--assertion N | --scenario FILE [--owner ID]]\n" ++
+  "         [--assertion N | --check-all | --scenario FILE [--owner ID]]\n" ++
   "         [--objects N] [--bitwidth N] [--diagnostics text|json]\n" ++
   "Behavioral compilation accepts --format alloy|json; source/explicit also accept rich|core|rich-json|core-json.\n" ++
   "Use - for stdin/stdout (only one input may use stdin).\n" ++
@@ -51,6 +51,7 @@ structure Options where
   formatJson : Bool := false
   behavioralSource : Bool := false
   assertion : Option Nat := none
+  checkAll : Bool := false
   scenario : Option String := none
   owner : Option Nat := none
   explicit : Bool := false
@@ -59,26 +60,38 @@ structure Options where
 def argumentError (message : String) : Diagnostic :=
   { code := "cli.arguments", phase := "arguments", message }
 
-def optionPairs (args : List String) : Except Diagnostic (List (String × String)) := do
-  let (pending, pairs) ← args.foldlM (fun (state : Option String × List (String × String)) value =>
-    match state.1 with
-    | none => pure (some value, state.2)
-    | some key => do
-      if !["--bounds", "--output", "--objects", "--bitwidth", "--diagnostics", "--format",
-          "--assertion", "--scenario", "--owner"].contains key then
-        throw (argumentError "unknown option")
-      if state.2.any (fun entry => entry.1 == key) then throw (argumentError "duplicate option")
-      pure (none, (key, value) :: state.2)) (none, [])
+def valueOptions : List String :=
+  ["--bounds", "--output", "--objects", "--bitwidth", "--diagnostics", "--format",
+   "--assertion", "--scenario", "--owner"]
+
+def flagOptions : List String :=
+  ["--check-all"]
+
+def parseOptions (args : List String) : Except Diagnostic (List (String × String) × List String) := do
+  let (pending, pairs, flags) ← args.foldlM
+    (fun (state : Option String × List (String × String) × List String) value =>
+      match state.1 with
+      | none =>
+        if flagOptions.contains value then do
+          if state.2.2.contains value then throw (argumentError "duplicate option")
+          pure (none, state.2.1, value :: state.2.2)
+        else pure (some value, state.2.1, state.2.2)
+      | some key => do
+        if !valueOptions.contains key then
+          throw (argumentError "unknown option")
+        if state.2.1.any (fun entry => entry.1 == key) then throw (argumentError "duplicate option")
+        pure (none, (key, value) :: state.2.1, state.2.2)) (none, [], [])
   if pending.isSome then throw (argumentError "missing option value")
-  return pairs.reverse
+  return (pairs.reverse, flags.reverse)
 
 def options (args : List String) : Except Diagnostic Options := do
   let command :: input :: rest := args | throw (argumentError usage)
   if !["compile-ir", "compile-source", "compile-behavioral-ir", "compile-behavioral-source", "compile-behavioral-explicit"].contains command then
     throw (argumentError usage)
   if input.isEmpty then throw (argumentError "empty input path")
-  let pairs ← optionPairs rest
+  let (pairs, flags) ← parseOptions rest
   let get := fun key => (pairs.find? (fun entry => entry.1 == key)).map Prod.snd
+  let checkAll := flags.contains "--check-all"
   let some bounds := get "--bounds" | throw (argumentError "--bounds is required")
   let some output := get "--output" | throw (argumentError "--output is required")
   if bounds.isEmpty || output.isEmpty then throw (argumentError "empty path")
@@ -92,15 +105,19 @@ def options (args : List String) : Except Diagnostic Options := do
       if command == "compile-behavioral-explicit" && format == "json" then
         throw (argumentError "select rich-json or core-json for explicit input")
       if ["rich", "rich-json"].contains format &&
-          ((get "--assertion").isSome || (get "--scenario").isSome) then
+          ((get "--assertion").isSome || checkAll || (get "--scenario").isSome) then
         throw (argumentError "rich export requires the model; use core export for a selected query")
     else if command != "compile-behavioral-ir" || !(format == "alloy" || format == "json") then
       throw (argumentError "--format requires behavioral compilation")
-  if ["--assertion", "--scenario", "--owner"].any (fun key => (get key).isSome) &&
+  if (["--assertion", "--scenario", "--owner"].any (fun key => (get key).isSome) || checkAll) &&
       command != "compile-behavioral-source" then
     throw (argumentError "property/scenario options require compile-behavioral-source")
-  if (get "--assertion").isSome && (get "--scenario").isSome then
-    throw (argumentError "select either an assertion or a scenario")
+  let selectedQueries :=
+    (if (get "--assertion").isSome then 1 else 0) +
+    (if checkAll then 1 else 0) +
+    (if (get "--scenario").isSome then 1 else 0)
+  if selectedQueries > 1 then
+    throw (argumentError "select at most one of --assertion, --check-all, or --scenario")
   if (get "--owner").isSome && (get "--scenario").isNone then
     throw (argumentError "--owner requires --scenario")
   if get "--scenario" == some "" then throw (argumentError "empty scenario path")
@@ -112,7 +129,7 @@ def options (args : List String) : Except Diagnostic Options := do
     return n
   return ⟨input, bounds, output, ← number "--objects", ← number "--bitwidth",
     command == "compile-source", command == "compile-behavioral-ir", get "--format" == some "json",
-    command == "compile-behavioral-source", ← number "--assertion", get "--scenario", ← number "--owner",
+    command == "compile-behavioral-source", ← number "--assertion", checkAll, get "--scenario", ← number "--owner",
     command == "compile-behavioral-explicit", (get "--format").getD "alloy"⟩
 
 def explicitText (format : String) (j : Lean.Json) : String :=
@@ -151,8 +168,12 @@ def compileExplicit (inputFile input boundsFile boundsText format : String)
 
 /-- Recognize diagnostic pairs only in the option suffix, never path arguments. -/
 def jsonDiagnostics (args : List String) : Bool :=
-  (args.drop 2).zipIdx.any fun (key, i) =>
-    i % 2 == 0 && key == "--diagnostics" && args[i + 3]? == some "json"
+  ((args.drop 2).foldl (fun (state : Bool × Bool × Bool) token =>
+    if state.2.1 then (false, false, state.2.2 || token == "json")
+    else if state.1 then (false, false, state.2.2)
+    else if token == "--diagnostics" then (false, true, state.2.2)
+    else if flagOptions.contains token then (false, false, state.2.2)
+    else (true, false, state.2.2)) (false, false, false)).2.2
 
 def sourceName (d : Structural.DeclarationMap) : Text.SourceName := {
   displayName := d.name, logicalFile := d.source.map (·.file)
@@ -234,7 +255,9 @@ def emitDiagnostic (json : Bool) (d : Diagnostic) : IO UInt32 := do
   return d.category.exitCode
 
 -- [impl->req~compiler-behavioral-integration~1]
+-- [impl->req~compiler-behavioral-property-commands~1]
 def behavioralQuery (opts : Options) : IO (Except Diagnostic BehavioralSource.Query) := do
+  if opts.checkAll then return .ok .checkAll
   if let some index := opts.assertion then return .ok (.check index)
   if let some path := opts.scenario then
     return (← readInput path).map fun source =>

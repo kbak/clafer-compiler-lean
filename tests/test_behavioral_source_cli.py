@@ -91,6 +91,57 @@ class BehavioralSourceCLITests(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout), (2, b''))
             self.assertEqual(json.loads(result.stderr)['code'], code)
 
+    # [utest->req~compiler-behavioral-property-commands~1]
+    def test_check_all_batch_selection_and_arguments(self):
+        source = 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n'
+        checked = self.product(source=source, b=bounds(3), extra=['--check-all'])
+        self.assertEqual(checked['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertIn('\ncheck {', checked['alloy'])
+        self.assertEqual(checked['constraints'], [])
+        self.assertEqual(checked['scenario'], [])
+        self.assertEqual(len(checked['assertions']), 2)
+        self.assertEqual(self.product(source=source, b=bounds(3), extra=['--check-all'])['alloy'],
+                         checked['alloy'])
+        # Empty assertion list yields the vacuous batch check.
+        empty = self.product(source='P\n  A ?\n', b=bounds(3), extra=['--check-all'])
+        self.assertEqual(empty['command'], {'kind': 'checkAll', 'assertions': []})
+        self.assertIn('\ncheck { ( no none ) }', empty['alloy'])
+        # --check-all before --diagnostics json still emits JSON diagnostics on errors.
+        (self.work / 'model.cfr').write_text(source)
+        (self.work / 'bounds.json').write_text(json.dumps(bounds(3)))
+        flag_first = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                '--output', '-', '--check-all', '--assertion', '0',
+                                '--diagnostics', 'json'])
+        self.assertEqual((flag_first.returncode, flag_first.stdout), (2, b''))
+        self.assertEqual(json.loads(flag_first.stderr)['code'], 'cli.arguments')
+        # Mutual exclusion, duplicates, and command/format restrictions.
+        for extra in [['--check-all', '--assertion', '0'],
+                      ['--check-all', '--scenario', 'scenario.cfr'],
+                      ['--check-all', '--owner', '1'],
+                      ['--check-all', '--check-all']]:
+            result = self.compile(extra=extra)
+            self.assertEqual((result.returncode, result.stdout), (2, b''), result.stderr)
+            self.assertEqual(json.loads(result.stderr)['code'], 'cli.arguments')
+        rich_b = bounds(3)
+        rich_b['profile'] = 'behavioral-rich-core/1'
+        for fmt in ('rich', 'rich-json'):
+            result = self.compile(source=source, b=rich_b, extra=['--check-all', '--format', fmt])
+            self.assertEqual((result.returncode, result.stdout), (2, b''), result.stderr)
+            self.assertEqual(json.loads(result.stderr)['code'], 'cli.arguments')
+        for command in ['compile-ir', 'compile-source', 'compile-behavioral-ir', 'compile-behavioral-explicit']:
+            result = self.call([command, 'model.cfr', '--bounds', 'bounds.json', '--output', '-',
+                                '--check-all', '--diagnostics', 'json'])
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(json.loads(result.stderr)['code'], 'cli.arguments')
+        # Range admission failures inside a batch attribute to the failing assertion's span.
+        overflow = 'P\r\n  r -> int\r\nassert [some P]\r\nassert [P.r * P.r = 0]\r\n'
+        result = self.compile(source=overflow, b=bounds(3, low=-2, high=2, width=3), extra=['--check-all'])
+        self.assertEqual((result.returncode, result.stdout), (3, b''), result.stderr)
+        diagnostic = json.loads(result.stderr)
+        self.assertEqual(diagnostic['primary']['kind'], 'source')
+        self.assertEqual(diagnostic['primary']['file'], 'model.cfr')
+        self.assertEqual(diagnostic['primary']['line'], 4)
+
     # [utest->req~compiler-behavioral-elaboration~1]
     def test_root_property_attachments(self):
         source = 'P\n  A\n    [X (root = this.parent.parent)]\n    assert [X (this.parent = root.P)]\n'

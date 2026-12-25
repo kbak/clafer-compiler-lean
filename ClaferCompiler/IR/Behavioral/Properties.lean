@@ -19,8 +19,10 @@ structure Model (k : Nat) (A D : Nat → Type) where
   constraints : List (Constraint k A D)
   assertions : List (Constraint k A D)
 
+-- [impl->req~compiler-behavioral-property-commands~1]
 inductive Command (k : Nat) (A D : Nat → Type) (assertionCount : Nat) where
   | check (assertion : Fin assertionCount)
+  | checkAll (assertions : List (Fin assertionCount))
   | run (scenario : List (Constraint k A D))
 
 structure Request (k : Nat) (A D : Nat → Type) where

@@ -19,7 +19,9 @@ def inspectJson (profile file source : String) (query : Query) : Except Driver.D
     ("profile", toJson profile),
     ("command", match r.command with
       | .run _ => Json.mkObj [("kind", toJson "run")]
-      | .check i => Json.mkObj [("kind", toJson "check"), ("assertion", toJson i.val)]),
+      | .check i => Json.mkObj [("kind", toJson "check"), ("assertion", toJson i.val)]
+      | .checkAll indices => Json.mkObj [("kind", toJson "checkAll"),
+          ("assertions", toJson (indices.map Fin.val))]),
     ("root", toJson (v.core.structural.get v.core.structural.root).id),
     ("resolved", encoded.json),
     ("declarations", toJson ((List.finRange p.elaborated.declarations.resolved.count).map fun d =>
@@ -43,11 +45,12 @@ def inspectJson (profile file source : String) (query : Query) : Except Driver.D
 def run (args : List String) : IO Unit := do
   let (sourcePath, profile, query) ← match args with
     | [sourcePath, profile] => pure (sourcePath, profile, Query.model)
+    | [sourcePath, profile, "--check-all"] => pure (sourcePath, profile, Query.checkAll)
     | [sourcePath, profile, "--assertion", indexStr] =>
       match indexStr.toNat? with
       | some n => pure (sourcePath, profile, Query.check n)
       | none => throw (IO.userError "invalid assertion index")
-    | _ => throw (IO.userError "expected source, profile, and optional --assertion N")
+    | _ => throw (IO.userError "expected source, profile, and optional --assertion N or --check-all")
   let source ← IO.FS.readFile sourcePath
   IO.println (match inspectJson profile "input.cfr" source query with
     | .ok j => j
