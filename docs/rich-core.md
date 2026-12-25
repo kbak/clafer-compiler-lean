@@ -71,7 +71,7 @@ It does not reconstruct intent heuristically from expanded formulas.
 
 `clafer-explicit-core/2` contains checked effective declarations, group provenance,
 rank certificates, resolved constraints/assertions and a
-model/check/scenario command. It has no dependency on source replay. The full
+model/`check`/`checkAll`/scenario command. It has no dependency on source replay. The full
 seven-family decoder checks constructor arities, IDs and lexical indices before
 calling the same full compiler. Source spans and warning metadata survive replay;
 warning text is descriptive metadata, never a proof assumption. Unsupported

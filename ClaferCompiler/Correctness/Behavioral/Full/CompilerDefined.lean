@@ -28,6 +28,20 @@ theorem command_syntax (r : Request k) (b : Bounds) (fuel : Nat)
         simpa only [commandResult, cmd, result, bind, Except.bind, pure, Except.pure, Except.ok.injEq] using success
       cases pair
       exact ⟨constraint_built _ b fuel _ _ result, TargetDefined.constraint_pure _ b fuel _ _ result⟩
+  | checkAll indices =>
+    cases result : (indices.map (r.model.assertions[·])).mapM (constraint r.model.structural b fuel) with
+    | error err => simp only [commandResult, cmd, result, bind, Except.bind] at success; contradiction
+    | ok formulas =>
+      have pair : (Backend.Alloy.CommandKind.check, Backend.Alloy.Behavioral.Full.Expressions.all formulas) = (kind, body) := by
+        simpa only [commandResult, cmd, result, bind, Except.bind, pure, Except.pure, Except.ok.injEq] using success
+      cases pair
+      have syntactic : ∀ f ∈ formulas, f.Built ∧ FormulaPure f :=
+        (paired_forall (P := fun _ => True) (Q := fun f => f.Built ∧ FormulaPure f)
+          (Expressions.mapM_ok _ _ _ result) (fun a f success => iff_true_intro
+            ⟨constraint_built _ b fuel _ _ success, TargetDefined.constraint_pure _ b fuel _ _ success⟩)).mpr
+              (fun _ _ => True.intro)
+      exact ⟨all_list_built formulas (fun f member => (syntactic f member).1),
+        all_list_pure formulas (fun f member => (syntactic f member).2)⟩
   | run scenario =>
     cases result : scenario.mapM (constraint r.model.structural b fuel) with
     | error err => simp [commandResult, cmd, result, bind, Except.bind] at success

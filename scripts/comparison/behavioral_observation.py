@@ -458,8 +458,21 @@ class Observation:
                 except Undefined:
                     property_holds = False
                 satisfied = not property_holds
-            else:
+            elif self.compiled['command']['kind'] == 'checkAll':
+                all_hold = True
+                for idx in self.compiled['command']['assertions']:
+                    try:
+                        if not self.attached(resolved['assertions'][idx]):
+                            all_hold = False
+                            break
+                    except Undefined:
+                        all_hold = False
+                        break
+                satisfied = not all_hold
+            elif self.compiled['command']['kind'] == 'run':
                 satisfied = all([self.attached(c) for c in resolved['scenario']])
+            else:
+                raise ValueError(f"unknown command kind: {self.compiled['command']['kind']!r}")
             return dict(status='satisfied' if satisfied else 'violated', structural=True)
         except Undefined:
             return dict(status='undefined', structural=True)

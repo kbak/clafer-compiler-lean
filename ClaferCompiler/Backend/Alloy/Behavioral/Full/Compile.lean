@@ -145,6 +145,8 @@ def compile (r : Request k) (b : Bounds) (fuel : Nat) : Except IR.Structural.Dia
       fun (where_, body) => attached v b fuel (placement v where_) body
   let (kind, body) ← match r.command with
     | .check i => do pure (.check, ← constraint v b fuel r.model.assertions[i])
+    | .checkAll indices => do
+      pure (.check, Expressions.all (← (indices.map (r.model.assertions[·])).mapM (constraint v b fuel)))
     | .run scenario => do pure (.run, Expressions.all (← scenario.mapM (constraint v b fuel)))
   let raw : Temporal.Module := {
     schema := schemaFor v r.model.modifiers

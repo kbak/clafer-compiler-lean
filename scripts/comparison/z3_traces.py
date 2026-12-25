@@ -448,12 +448,25 @@ def inspect_observation(compiled, candidate):
                         assertion='undefined', detail=str(exc))
         return dict(status='violated' if holds else 'satisfied', structural=True,
                     model='satisfied', assertion=assertion_state)
-    try:
-        scenario_ok = all(obs.attached(c) for c in resolved['scenario'])
-    except Undefined as exc:
-        return dict(status='undefined', structural=True, model='undefined', assertion=None, detail=str(exc))
-    return dict(status='satisfied' if scenario_ok else 'violated', structural=True,
-                model='satisfied' if scenario_ok else 'violated', assertion=None)
+    elif compiled['command']['kind'] == 'checkAll':
+        for assertion_idx in compiled['command']['assertions']:
+            try:
+                if not obs.attached(resolved['assertions'][assertion_idx]):
+                    return dict(status='satisfied', structural=True, model='satisfied',
+                                assertion='false')
+            except Undefined as exc:
+                return dict(status='satisfied', structural=True, model='satisfied',
+                            assertion='undefined', detail=str(exc))
+        return dict(status='violated', structural=True, model='satisfied', assertion='holds')
+    elif compiled['command']['kind'] == 'run':
+        try:
+            scenario_ok = all(obs.attached(c) for c in resolved['scenario'])
+        except Undefined as exc:
+            return dict(status='undefined', structural=True, model='undefined', assertion=None, detail=str(exc))
+        return dict(status='satisfied' if scenario_ok else 'violated', structural=True,
+                    model='satisfied' if scenario_ok else 'violated', assertion=None)
+    else:
+        raise ValueError(f"unknown command kind: {compiled['command']['kind']!r}")
 
 
 def alloy_range_unsupported(exact_dir):

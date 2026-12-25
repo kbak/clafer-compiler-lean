@@ -94,6 +94,82 @@ def singletonLetWith (source : String) (change : Bool) : Except String Temporal.
 def singletonLet (change : Bool) : Except String Temporal.Module :=
   singletonLetWith "Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n" change
 
+/-- Multi-assertion batch check combining a root assertion and a nested assertion.
+When all assertions hold, the conjunction check is UNSAT; when any nested owner
+fails one assertion, the batch check is SAT. -/
+def batchMixedOwners (allHold : Bool) : Except String Temporal.Module := do
+  let source := if allHold then
+      "P 2..2\n  A\n  assert [some A]\nassert [some P]\n"
+    else
+      "P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n"
+  let parsed ← BehavioralFull.parsed source
+  let v := parsed.elaborated.model.structural
+  let parentDecl ← declaration parsed "P"
+  let child ← declaration parsed "A"
+  let bounds : Bounds := {
+    declarations := [((v.core.structural.get parentDecl).id, ⟨2, true⟩),
+      ((v.core.structural.get child).id, ⟨2, false⟩)],
+    objects := 5, bitwidth := 4, minSteps := 1, maxSteps := 1, values := some ⟨0, 0⟩ }
+  let out ← (compile parsed.elaborated.checkAll bounds 512).mapError (·.code)
+  return out.module.raw
+
+/-- Batch check preserving strict definedness (D3): `sum x = 0 || some P` has an
+unconditionally true disjunct (`some P`), so a counterexample exists iff the
+quantified `v` head dies before the next step, making `sum x`'s scalar extraction
+undefined. When `v` is mandatory, both assertions hold (UNSAT). -/
+def batchStrictDefinedness (mandatory : Bool) : Except String Temporal.Module := do
+  let source := if mandatory then
+      "P\n  v -> int\n  assert [initially (all x : v | X (sum x = 0 || some P))]\nassert [some P]\n"
+    else
+      "P\n  v -> int ?\n  assert [initially (all x : v | X (sum x = 0 || some P))]\nassert [some P]\n"
+  let parsed ← BehavioralFull.parsed source
+  let v := parsed.elaborated.model.structural
+  let parentDecl ← declaration parsed "P"
+  let valueDecl ← declaration parsed "v"
+  let bounds : Bounds := {
+    declarations := [((v.core.structural.get parentDecl).id, ⟨1, true⟩),
+      ((v.core.structural.get valueDecl).id, ⟨1, false⟩)],
+    objects := 3, bitwidth := 3, minSteps := 2, maxSteps := 2, values := some ⟨0, 0⟩ }
+  let out ← (compile parsed.elaborated.checkAll bounds 512).mapError (·.code)
+  return out.module.raw
+
+/-- Batch check preserving T2 parent cancellation across mixed root and nested
+owners: `C` is nested under `P` and asserts `X (some A)`. When `C`'s parent `P`
+dies at step 1 (`[X no P]`), `C`'s temporal obligation cancels vacuously so the
+batch holds (UNSAT); when `P` survives (`[X some P]`), `A` may be absent and
+yield a counterexample (SAT). -/
+def batchParentCancellation (parentDies : Bool) : Except String Temporal.Module := do
+  let stepFact := if parentDies then "[X no P]\n" else "[X some P]\n"
+  let source := "P ?\n  C ?\n    A ?\n    assert [X (some A)]\n[initially some P]\n" ++ stepFact ++
+    "assert [initially some P]\n"
+  let parsed ← BehavioralFull.parsed source
+  let v := parsed.elaborated.model.structural
+  let parentDecl ← declaration parsed "P"
+  let midDecl ← declaration parsed "C"
+  let child ← declaration parsed "A"
+  let bounds : Bounds := {
+    declarations := [((v.core.structural.get parentDecl).id, ⟨1, false⟩),
+      ((v.core.structural.get midDecl).id, ⟨1, false⟩),
+      ((v.core.structural.get child).id, ⟨1, false⟩)],
+    objects := 4, bitwidth := 4, minSteps := 2, maxSteps := 2, values := some ⟨0, 0⟩ }
+  let out ← (compile parsed.elaborated.checkAll bounds 512).mapError (·.code)
+  return out.module.raw
+
+/-- An empty assertion batch `[]` emits `check { true }` and holds vacuously
+(UNSAT) even when the model is satisfiable and has a failing unselected assertion. -/
+def batchEmpty : Except String Temporal.Module := do
+  let parsed ← BehavioralFull.parsed "P\n  A ?\n  assert [some A]\n"
+  let v := parsed.elaborated.model.structural
+  let parentDecl ← declaration parsed "P"
+  let child ← declaration parsed "A"
+  let bounds : Bounds := {
+    declarations := [((v.core.structural.get parentDecl).id, ⟨1, true⟩),
+      ((v.core.structural.get child).id, ⟨1, false⟩)],
+    objects := 3, bitwidth := 4, minSteps := 1, maxSteps := 1, values := some ⟨0, 0⟩ }
+  let request ← (parsed.elaborated.checkBatch []).mapError (·.code)
+  let out ← (compile request bounds 512).mapError (·.code)
+  return out.module.raw
+
 -- [utest->req~compiler-full-behavioral-correctness~1]
 -- [utest->req~compiler-behavioral-property-commands~1]
 -- [utest->req~compiler-behavioral-elaboration~1]
@@ -123,6 +199,13 @@ def cases : Except String (List (String × Bool × Temporal.Module)) := do
     ("full-frontend-enum-replaced-literal", false, ← enumLiteral true),
     ("full-frontend-nested-assertion-all-owners", false, ← nestedAssertion true),
     ("full-frontend-nested-assertion-one-owner-fails", true, ← nestedAssertion false),
+    ("full-frontend-batch-mixed-all-hold", false, ← batchMixedOwners true),
+    ("full-frontend-batch-mixed-nested-fails", true, ← batchMixedOwners false),
+    ("full-frontend-batch-definedness-mandatory", false, ← batchStrictDefinedness true),
+    ("full-frontend-batch-definedness-optional-fails", true, ← batchStrictDefinedness false),
+    ("full-frontend-batch-cancellation-parent-dies", false, ← batchParentCancellation true),
+    ("full-frontend-batch-cancellation-parent-lives", true, ← batchParentCancellation false),
+    ("full-frontend-batch-empty-vacuous", false, ← batchEmpty),
     ("full-frontend-equation-always", true, ← equation false),
     ("full-frontend-equation-later-change", false, ← equation true),
     ("full-frontend-singleton-let-stable", true, ← singletonLet false),

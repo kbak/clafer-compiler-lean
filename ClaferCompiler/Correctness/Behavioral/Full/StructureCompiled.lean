@@ -14,6 +14,8 @@ def commandResult (r : Request k) (b : Bounds) (fuel : Nat) :
     Except IR.Structural.Diagnostic (CommandKind × Temporal.Formula) :=
   match r.command with
   | .check i => do pure (.check, ← constraint r.model.structural b fuel r.model.assertions[i])
+  | .checkAll indices => do
+    pure (.check, Expressions.all (← (indices.map (r.model.assertions[·])).mapM (constraint r.model.structural b fuel)))
   | .run scenario => do
     pure (.run, Expressions.all (← scenario.mapM (constraint r.model.structural b fuel)))
 
@@ -102,6 +104,20 @@ theorem compile_output (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
               | error err => simp only [hcmd, hbody] at success; cases success
               | ok formula =>
                 cases htarget : Temporal.check (generatedModule r.model.structural r.model.modifiers b constraints modifiers .check formula) with
+                | error err =>
+                  have htarget' := htarget
+                  unfold generatedModule at htarget'
+                  cases err <;> simp only [hcmd, hbody, pure, Except.pure, htarget'] at success <;> cases success
+                | ok checked =>
+                  have htarget' := htarget
+                  unfold generatedModule at htarget'
+                  simpa only [commandResult, hcmd, hbody, bind, Except.bind, pure, Except.pure,
+                    htarget, htarget'] using success
+            | checkAll indices =>
+              cases hbody : (indices.map (r.model.assertions[·])).mapM (constraint r.model.structural b fuel) with
+              | error err => simp only [hcmd, hbody] at success; cases success
+              | ok formulas =>
+                cases htarget : Temporal.check (generatedModule r.model.structural r.model.modifiers b constraints modifiers .check (Expressions.all formulas)) with
                 | error err =>
                   have htarget' := htarget
                   unfold generatedModule at htarget'
