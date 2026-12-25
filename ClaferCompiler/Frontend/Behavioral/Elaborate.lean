@@ -227,8 +227,10 @@ def Elaborated.check {source : Document} (e : Elaborated source) (index : Nat) :
     "behavioral.assertion-index" "No assertion at this index.")
 
 -- [impl->req~compiler-behavioral-property-commands~1]
-/-- Select every authored assertion in source order for conjunction-first batch
-checking without source-negating any body. An empty assertion list yields `[]`. -/
+/-- Select every authored assertion in assertion index order
+(`0 .. assertions.length - 1`, matching `model.assertions` / owner declaration order)
+for conjunction-first batch checking without source-negating any body.
+An empty assertion list yields `[]`. -/
 def Elaborated.checkAll {source : Document} (e : Elaborated source) :
     Properties.Request e.declarations.resolved.count (Expression.Atom e.declarations.resolved.count) (Expression.Collection e.declarations.resolved.count) :=
   ⟨e.model, .checkAll (List.finRange e.model.assertions.length)⟩

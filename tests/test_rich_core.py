@@ -229,12 +229,29 @@ class ExplicitTests(unittest.TestCase):
         empty['command'] = {'kind': 'checkAll', 'assertions': []}
         empty_alloy = self.ok(json.dumps(empty), 3, 'alloy', explicit=True).stdout
         self.assertIn(b'\ncheck { ( no none ) }', empty_alloy)
-        # Out-of-range assertion indices and extra command fields are rejected.
+        # Out-of-range assertion indices, extra fields, and malformed shapes are rejected.
         for bad_cmd in [{'kind': 'checkAll', 'assertions': [0, 2]},
-                        {'kind': 'checkAll', 'assertions': [0], 'extra': True}]:
+                        {'kind': 'checkAll', 'assertions': [0], 'extra': True},
+                        {'kind': 'checkAll'},
+                        {'kind': 'checkAll', 'assertions': 0},
+                        {'kind': 'checkAll', 'assertions': [-1]},
+                        {'kind': 'checkAll', 'assertions': ['0']}]:
             bad = copy.deepcopy(core)
             bad['command'] = bad_cmd
-            self.assertEqual(self.call(json.dumps(bad), 3, explicit=True).returncode, 2)
+            with self.subTest(bad_cmd=bad_cmd):
+                self.assertEqual(self.call(json.dumps(bad), 3, explicit=True).returncode, 2)
+        # Final-modifier model round-trips through explicit-core checkAll with modifiers lowered.
+        final_source = 'final P\n  final A ?\n  assert [some A]\nassert [some P]\n'
+        final_core_bytes = self.ok(final_source, 3, 'core-json', extra=['--check-all']).stdout
+        final_core = json.loads(final_core_bytes)
+        self.assertEqual(final_core['version'], 'clafer-explicit-core/2')
+        self.assertNotIn('modifiers', final_core)
+        self.assertTrue(final_core['constraints'])
+        self.assertEqual(final_core['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertEqual(self.ok(final_core_bytes.decode(), 3, 'core-json', explicit=True).stdout,
+                         final_core_bytes)
+        final_alloy = self.ok(final_core_bytes.decode(), 3, 'alloy', explicit=True).stdout
+        self.assertIn(b'\ncheck {', final_alloy)
 
     def test_warning_does_not_reject_conflicting_model(self):
         result = self.ok('P\n  r -> int ? := 1 ++ 2\n', 3, 'rich-json')

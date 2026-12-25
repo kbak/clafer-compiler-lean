@@ -87,7 +87,9 @@ clafer-compiler compile-behavioral-source model.cfr --bounds bounds.json --outpu
 The default command searches for a model. `--assertion N` selects a zero-based
 assertion and emits a counterexample search: an undefined or false property at
 any applicable live context violates the universal assertion. `--check-all`
-selects every authored assertion in source order and emits a single
+selects every authored assertion in assertion index order
+(`0 .. assertions.length - 1`, matching `model.assertions` / owner declaration
+order) and emits a single
 conjunction-first counterexample search (`check { A_0 and A_1 and ... }`),
 preserving strict definedness and parent cancellation across mixed root and
 nested owners while checking range admission for every selected assertion at the
@@ -275,7 +277,7 @@ Existing in-memory tests remain mandatory as separate evidence.
 | B20–B21 | Birth/end anchors with initial-history clock; upstream `Anchors`, T7 | Time zero, rebirth, last live state, looping edge and endless final lifetime |
 | B22–B25 | Transition and required-chain reductions; upstream `Transitions`, T2–T4 | Immediate declaration transitions, guarded eventual chain, missing middle and full cyclic controller |
 | B26 | All pattern/scope reductions; upstream `Patterns`, D2 | All thirty cells, positive/negative witnesses and both signs; accepted late-trigger/first-opener and scope-boundary fixtures remain in the full native suite |
-| B27–B28 | `frontend_sound`/`frontend_complete_observed` for check/run; upstream `Properties` | Model versus counterexample versus scenario, every nested owner, negative scenario, source ownership and diagnostics |
+| B27–B28 | `frontend_sound`/`frontend_complete_observed` for check/checkAll/run and `frontend_checkAll_*`; upstream `Properties` | Model versus single/batch counterexample (`--assertion`, `--check-all`) versus scenario, every nested owner, negative scenario, source ownership and diagnostics |
 | B29 | Authored grammar/binder derivations and grouped lowering; T12 | Disjoint multiple binders, lexical capture, source parsing/rejection/precedence suite and exact observations |
 | B30 | Concrete full encode/decode and lasso relation; upstream `Lasso` | Fixed frame count/loop, nonzero prefix, scalar/global identity mutations, receipt replay and tampering |
 | B31 | Partial arithmetic/range/finite-observation preservation; upstream D3 | Scalar swaps, implicit distinct sum, occurrence sum/product, extrema, signed division/remainder, empty numerical scenario and conservative rejection tests |

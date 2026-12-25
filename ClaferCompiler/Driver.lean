@@ -75,6 +75,8 @@ def parseOptions (args : List String) : Except Diagnostic (List (String × Strin
         if flagOptions.contains value then do
           if state.2.2.contains value then throw (argumentError "duplicate option")
           pure (none, state.2.1, value :: state.2.2)
+        else if !valueOptions.contains value then
+          throw (argumentError "unknown option")
         else pure (some value, state.2.1, state.2.2)
       | some key => do
         if !valueOptions.contains key then
@@ -172,8 +174,8 @@ def jsonDiagnostics (args : List String) : Bool :=
     if state.2.1 then (false, false, state.2.2 || token == "json")
     else if state.1 then (false, false, state.2.2)
     else if token == "--diagnostics" then (false, true, state.2.2)
-    else if flagOptions.contains token then (false, false, state.2.2)
-    else (true, false, state.2.2)) (false, false, false)).2.2
+    else if valueOptions.contains token then (true, false, state.2.2)
+    else (false, false, state.2.2)) (false, false, false)).2.2
 
 def sourceName (d : Structural.DeclarationMap) : Text.SourceName := {
   displayName := d.name, logicalFile := d.source.map (·.file)

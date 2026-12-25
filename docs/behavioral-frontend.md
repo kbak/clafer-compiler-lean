@@ -64,7 +64,11 @@ existing name/cardinality/children shape. Enums are top-level nonempty
 of `E0`, optionally preceded by `assert`, at top level or within a declaration.
 There is no new `scenario` keyword. `Elaborated.run` accepts additional bracketed
 constraints with caller-selected attachment IDs from the elaborated model;
-`Elaborated.check` selects an authored assertion by index.
+`Elaborated.check` selects an authored assertion by index, `Elaborated.checkAll`
+selects every authored assertion in assertion index order
+(`0 .. assertions.length - 1`, matching `model.assertions` / owner declaration
+order), and `Elaborated.checkBatch` selects a caller-chosen list of assertion
+indices.
 
 Indentation and explicit braces follow the existing
 [layout contract](parser.md). Tabs in leading indentation and inconsistent
@@ -296,7 +300,8 @@ records the composition and its interpretation explicitly.
 
 [`Properties.Model` and `Request`](../ClaferCompiler/IR/Behavioral/Properties.lean)
 keep model constraints, assertions and scenario additions distinct. A check
-selects an existing assertion by a bounded index; a run supplies extra constraints.
+selects an existing assertion by a bounded index, a batch check (`checkAll`)
+selects a list of bounded assertion indices, and a run supplies extra constraints.
 Scenario extension retains every model constraint and the assertion inventory.
 The [property interpretation](../ClaferCompiler/SemanticsBridge/Behavioral/Properties.lean)
 uses upstream `Properties.Model.behavioral`, `Asserts` and `Possible`. It proves
@@ -367,12 +372,20 @@ header constraints. `authored_owner` proves that each emitted authored property
 retains its source owner, kind, body slot and span. Expression correspondence is
 established separately by `Expressions.elaborate_sound`.
 
-`Elaborated.check` rejects an out-of-range assertion index. `Elaborated.run`
-resolves additional scenario constraints against the same declaration table,
-retaining their caller-selected attachment and authored anchors. It rejects
-assertions in scenario input instead of promoting them to constraints. Scenario
-objects must already be declared in the model. These APIs construct requests;
-they do not execute a target solver or widen the static CLI.
+`Elaborated.check` selects one authored assertion and rejects an out-of-range
+assertion index. `Elaborated.checkAll` builds a `.checkAll` batch request over
+every authored assertion in assertion index order
+(`0 .. assertions.length - 1`, matching `model.assertions` / owner declaration
+order), yielding the vacuous empty batch `[]` when the model has no assertions.
+`Elaborated.checkBatch` builds a `.checkAll` request from a caller-chosen list
+of assertion indices: it admits the empty batch `[]`, preserves caller order and
+permits duplicate indices (which are semantically idempotent under conjunction),
+and rejects any out-of-range index with `behavioral.assertion-index`.
+`Elaborated.run` resolves additional scenario constraints against the same
+declaration table, retaining their caller-selected attachment and authored
+anchors. It rejects assertions in scenario input instead of promoting them to
+constraints. Scenario objects must already be declared in the model. These APIs
+construct requests; they do not execute a target solver or widen the static CLI.
 
 The [native source tests](../tests/test_behavioral_elaboration.py) cover all thirty
 pattern/scope forms, guarded chains, inherited integer references, repeated

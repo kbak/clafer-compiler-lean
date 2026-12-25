@@ -351,11 +351,21 @@ def documents : IO Unit := do
   | .checkAll indices =>
     unless indices.map Fin.val == [0, 1] do fail "checkAll assertion order"
   | _ => fail "checkAll command shape"
-  let .ok batch := e.checkBatch [1, 0] | fail "checkBatch subset"
-  match batch.command with
+  let .ok reordered := e.checkBatch [1, 0] | fail "checkBatch reorder"
+  match reordered.command with
   | .checkAll indices =>
-    unless indices.map Fin.val == [1, 0] do fail "checkBatch subset order"
-  | _ => fail "checkBatch command shape"
+    unless indices.map Fin.val == [1, 0] do fail "checkBatch reorder order"
+  | _ => fail "checkBatch reorder command shape"
+  let .ok subset := e.checkBatch [1] | fail "checkBatch subset"
+  match subset.command with
+  | .checkAll indices =>
+    unless indices.map Fin.val == [1] do fail "checkBatch subset indices"
+  | _ => fail "checkBatch subset command shape"
+  let .ok duplicate := e.checkBatch [0, 0] | fail "checkBatch duplicate"
+  match duplicate.command with
+  | .checkAll indices =>
+    unless indices.map Fin.val == [0, 0] do fail "checkBatch duplicate indices"
+  | _ => fail "checkBatch duplicate command shape"
   let .ok emptyBatch := e.checkBatch [] | fail "checkBatch empty"
   match emptyBatch.command with
   | .checkAll [] => pure ()

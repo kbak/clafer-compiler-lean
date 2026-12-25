@@ -114,6 +114,19 @@ class BehavioralSourceCLITests(unittest.TestCase):
                                 '--diagnostics', 'json'])
         self.assertEqual((flag_first.returncode, flag_first.stdout), (2, b''))
         self.assertEqual(json.loads(flag_first.stderr)['code'], 'cli.arguments')
+        # Trailing unknown flag reports "unknown option" (not "missing option value").
+        trailing_bogus = self.compile(extra=['--check-all', '--bogus'])
+        self.assertEqual((trailing_bogus.returncode, trailing_bogus.stdout), (2, b''))
+        trailing_diag = json.loads(trailing_bogus.stderr)
+        self.assertEqual(trailing_diag['code'], 'cli.arguments')
+        self.assertEqual(trailing_diag['message'], 'unknown option')
+        # Unknown flag before --diagnostics json still emits valid JSON diagnostics.
+        bogus_first = self.call(['compile-behavioral-source', 'model.cfr', '--bounds', 'bounds.json',
+                                 '--output', '-', '--bogus', '--diagnostics', 'json'])
+        self.assertEqual((bogus_first.returncode, bogus_first.stdout), (2, b''))
+        bogus_diag = json.loads(bogus_first.stderr)
+        self.assertEqual(bogus_diag['code'], 'cli.arguments')
+        self.assertEqual(bogus_diag['message'], 'unknown option')
         # Mutual exclusion, duplicates, and command/format restrictions.
         for extra in [['--check-all', '--assertion', '0'],
                       ['--check-all', '--scenario', 'scenario.cfr'],
