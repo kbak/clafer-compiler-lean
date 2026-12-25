@@ -164,7 +164,8 @@ class Runtime:
     def decode(self,directory,trace,name):
         oracle.write(directory/(name+'.json'),trace)
         tc.run([self.native,directory/'input.cfr',directory/(name+'.json'),
-                temporal.read(directory/'compilation.json')['profile']],directory,name)
+                temporal.read(directory/'compilation.json')['profile'],
+                directory/'bounds.json'],directory,name)
         decoded=temporal.read(directory/(name+'-stdout.log'))
         tc.require('status' not in decoded,'native trace decode failed: '+str(decoded))
         return decoded

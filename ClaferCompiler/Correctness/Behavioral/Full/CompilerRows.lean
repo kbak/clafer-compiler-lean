@@ -64,18 +64,29 @@ theorem states (out : CompileOutput r b fuel c) (target : Lasso)
   intro t f member
   have holds := (sat.2.2.2.2.1 (.unary .always f) (by
     simp only [generatedModule, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨f, List.mem_append_left _ member, rfl⟩)))))).2
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨f, List.mem_append_left _ member, rfl⟩))))))).2
   exact (always_holds (stateFacts_built _ f member)).mp holds t (Nat.zero_le t)
 
 theorem declarations (out : CompileOutput r b fuel c) (target : Lasso)
     (sat : Satisfies c.module.raw target.unfold) :
-    target.unfold.Declarations (schemaFor r.model.structural r.model.modifiers) := by
+    target.unfold.Declarations (schemaFor r.model.structural r.model.modifiers
+      (scopeCaps r.model.structural b)) := by
   rw [out.module_eq] at sat
   exact sat.2.2.1
 
 theorem livenessFacts (out : CompileOutput r b fuel c) (target : Lasso)
     (sat : Satisfies c.module.raw target.unfold) :
-    ∀ f ∈ staticLivenessFacts r.model.structural r.model.modifiers,
+    ∀ f ∈ staticLivenessFacts r.model.structural r.model.modifiers
+      (scopeCaps r.model.structural b),
+      f.Holds (schema r.model.structural) b.bitwidth target.unfold [] 0 := by
+  rw [out.module_eq] at sat
+  intro f member
+  exact (sat.2.2.2.2.1 f (by simp only [generatedModule, List.mem_append]; aesop)).2
+
+theorem intRefFacts (out : CompileOutput r b fuel c) (target : Lasso)
+    (sat : Satisfies c.module.raw target.unfold) :
+    ∀ f ∈ staticIntRefFacts r.model.structural r.model.modifiers
+      (scopeCaps r.model.structural b),
       f.Holds (schema r.model.structural) b.bitwidth target.unfold [] 0 := by
   rw [out.module_eq] at sat
   intro f member

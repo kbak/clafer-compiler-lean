@@ -152,13 +152,12 @@ class BehavioralSourceCLITests(unittest.TestCase):
         # Total body definedness collapses to truth instead of duplicating native Alloy let.
         simple_let = self.product(source='A ?\n[let a = A in some a]\n', b=bounds(2))
         self.assertEqual(simple_let['alloy'].count('( let '), 1)
-        # Guaranteed-singleton temporal let (explicit, finalref/final scalar modifiers,
+        # Guaranteed-singleton temporal let (explicit, dynamic finalref scalar modifier,
         # chained lets, quantified singleton captures, and G-wrapped root singletons) uses
         # single-quantifier capture with no Value.capture blowup even across wide integer ranges.
         wide = bounds(3, objects=8, width=5, low=-15, high=15, steps=3)
         for source in [
             'Car\n  finalref speed -> int\n',
-            'final Car\n  final speed -> int\n',
             'Car\n  speed -> int\n  [let s = speed.dref in X (speed.dref = s)]\n',
             'Car\n  speed -> int\n  [let s = speed.dref in let t = s in X (speed.dref = t)]\n',
             'Car\n  speed -> int\n  [let x = speed in let y = x.dref in X (speed.dref = y)]\n',
@@ -169,6 +168,30 @@ class BehavioralSourceCLITests(unittest.TestCase):
                 product = self.product(source=source, b=wide)
                 self.assertIn('( some ', product['alloy'])
                 self.assertLess(len(product['alloy']), 50_000)
+        # Statically live final/finalref scalar references eliminate letSet capture
+        # altogether in favor of one quantifier-free staticIntRefFacts invariant.
+        static_scalar = self.product(source='final Car\n  final speed -> int\n', b=wide)
+        self.assertNotIn('( some ', static_scalar['alloy'])
+        self.assertIn("( ( cc3 ) ' )", static_scalar['alloy'])
+        self.assertLess(len(static_scalar['alloy']), 50_000)
+        # Pigeonhole-saturated mandatory children become statically live without
+        # changing schema layout; adding scope slack keeps them dynamic.
+        xor_src = 'final Vehicle 2..2\n  xor phase\n    Idle\n    Running\n'
+        sat_b = dict(version='clafer-behavioral-bounds/2', profile=PROFILE,
+                     objects=9, bitwidth=4, minSteps=2, maxSteps=2,
+                     declarations=[dict(id=0, size=1, exact=False),
+                                   dict(id=1, size=2, exact=False),
+                                   dict(id=2, size=2, exact=False),
+                                   dict(id=3, size=2, exact=False),
+                                   dict(id=4, size=2, exact=False)],
+                     integers=dict(lower=0, upper=1))
+        slack_b = copy.deepcopy(sat_b)
+        slack_b['objects'] = 10
+        slack_b['declarations'][2]['size'] = 3
+        sat_prod = self.product(source=xor_src, b=sat_b)
+        slack_prod = self.product(source=xor_src, b=slack_b)
+        self.assertIn('( ( ( none ) + ( cc8 ) ) + ( cc12 ) )', sat_prod['alloy'])
+        self.assertNotIn('( ( ( none ) + ( cc8 ) ) + ( cc12 ) )', slack_prod['alloy'])
         # G over a total singleton capture elides the redundant definedness always/exists wrapper.
         always_root = self.product(
             source='Car\n  speed -> int\n[G (let s = Car.speed.dref in X (Car.speed.dref = s))]\n',
