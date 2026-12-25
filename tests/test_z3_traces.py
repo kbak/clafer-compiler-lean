@@ -361,5 +361,72 @@ class Z3TracesTests(unittest.TestCase):
                 self.assertTrue((self.output/name/'manifest.json').is_file())
 
 
+class ObservationCommandTests(unittest.TestCase):
+    def fixture(self, command):
+        truth = dict(owner=0, body=['truth'])
+        falsity = dict(owner=0, body=['not', ['truth']])
+        undefined = dict(owner=0, body=['atom', ['primitive', ['integerEqual',
+            ['binary', 'divide', ['literal', 1], ['literal', 0]], ['literal', 0]]]])
+        compiled = dict(
+            root=0,
+            declarations=[
+                dict(id=0, primitive=False, abstract=False, parent=None, super=None,
+                     localBounds=dict(lower=1, upper=1), groupBounds=dict(lower=0, upper=None),
+                     reference=dict(kind='basic', target=None), referenceOwner=None, modifiers=[]),
+                dict(id=1, primitive=True, abstract=False, parent=None, super=None,
+                     localBounds=dict(lower=0, upper=None), groupBounds=dict(lower=0, upper=None),
+                     reference=dict(kind='basic', target=None), referenceOwner=None, modifiers=[]),
+            ],
+            resolved=dict(constraints=[], assertions=[truth, falsity, undefined], scenario=[]),
+            command=command,
+        )
+        candidate = dict(
+            root=0, length=1, loop=0,
+            identities=[dict(id=0, parent=None, type=0)],
+            frames=[dict(live=[0], references=[], values=[[0, 0]])],
+        )
+        return compiled, candidate
+
+    def test_inspect_observation_check_all_and_unknown_command(self):
+        # Empty batch and all-holding batch report violated / holds.
+        for indices in ([], [0]):
+            compiled, candidate = self.fixture(dict(kind='checkAll', assertions=indices))
+            self.assertEqual(
+                z3_traces.inspect_observation(compiled, candidate),
+                dict(status='violated', structural=True, model='satisfied', assertion='holds'))
+            self.assertEqual(
+                z3_traces.Observation(compiled, candidate).check(),
+                dict(status='violated', structural=True))
+        # First falsified assertion in batch reports satisfied / false.
+        compiled, candidate = self.fixture(dict(kind='checkAll', assertions=[0, 1]))
+        self.assertEqual(
+            z3_traces.inspect_observation(compiled, candidate),
+            dict(status='satisfied', structural=True, model='satisfied', assertion='false'))
+        self.assertEqual(
+            z3_traces.Observation(compiled, candidate).check(),
+            dict(status='satisfied', structural=True))
+        # Undefined assertion in batch reports satisfied / undefined.
+        compiled, candidate = self.fixture(dict(kind='checkAll', assertions=[0, 2]))
+        res = z3_traces.inspect_observation(compiled, candidate)
+        self.assertEqual((res['status'], res['structural'], res['model'], res['assertion']),
+                         ('satisfied', True, 'satisfied', 'undefined'))
+        self.assertEqual(
+            z3_traces.Observation(compiled, candidate).check(),
+            dict(status='satisfied', structural=True))
+        # Explicit 'run' works and unknown command kind raises ValueError in both observers.
+        compiled, candidate = self.fixture(dict(kind='run'))
+        self.assertEqual(
+            z3_traces.inspect_observation(compiled, candidate),
+            dict(status='satisfied', structural=True, model='satisfied', assertion=None))
+        self.assertEqual(
+            z3_traces.Observation(compiled, candidate).check(),
+            dict(status='satisfied', structural=True))
+        compiled, candidate = self.fixture(dict(kind='bogus'))
+        with self.assertRaisesRegex(ValueError, 'unknown command kind'):
+            z3_traces.inspect_observation(compiled, candidate)
+        with self.assertRaisesRegex(ValueError, 'unknown command kind'):
+            z3_traces.Observation(compiled, candidate).check()
+
+
 if __name__ == '__main__':
     unittest.main()

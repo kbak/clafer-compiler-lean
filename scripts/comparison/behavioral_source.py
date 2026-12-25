@@ -153,6 +153,8 @@ class Runtime:
         if q.get('kind')=='model': tc.closed(q,'kind')
         elif q.get('kind')=='check':
             tc.closed(q,'kind assertion');args += ['--assertion',str(tc.natural(q['assertion']))]
+        elif q.get('kind')=='checkAll':
+            tc.closed(q,'kind');args += ['--check-all']
         elif q.get('kind')=='scenario':
             tc.closed(q,'kind source owner')
             (directory/'scenario.cfr').write_text(q['source']);args += ['--scenario',directory/'scenario.cfr']

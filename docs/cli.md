@@ -240,5 +240,8 @@ Covers:
 ## Full behavioral source command
 
 `compile-behavioral-source` uses the separate explicit full profile and version-2
-bounds. See the [source workflow](behavioral-source.md#native-commands-and-bounds)
-for model, assertion, scenario, integer and declaration-scope contracts.
+bounds, with mutually exclusive query selection (`--assertion N`, `--check-all`
+or `--scenario FILE [--owner ID]`). See the
+[source workflow](behavioral-source.md#native-commands-and-bounds)
+for model, assertion, batch assertion, scenario, integer and declaration-scope
+contracts.

@@ -139,8 +139,10 @@ profile qualification. Independent semantic review remains an acceptance gate.
 `Backend.Alloy.Behavioral.Full.compile` accepts `Full.Request`, explicit
 identity/declaration scopes, an integer observation interval, bitwidth, trace
 step limits and traversal fuel. It compiles constraints, effective inherited
-modifiers and the selected run scenario or assertion into the same checked
-independent target. Every source branch passes range analysis before lowering;
+modifiers and the selected run scenario, single assertion (`check`) or
+conjunction-first assertion batch (`checkAll`) into the same checked
+independent target. Every source branch — including every assertion selected by
+`checkAll` at the shared bitwidth — passes range analysis before lowering;
 exhausted traversal fuel returns an unsupported diagnostic.
 
 The full schema uses disjoint concrete direct-type pools and derives inherited
@@ -234,7 +236,11 @@ truth. Parent cancellation and inactive birth/end anchors introduce no operand
 domain obligation. Within the active parent interval, temporal operands retain
 the original strict domain even after a truth witness. `check` negates the whole
 attached property classically, so an undefined property is a counterexample;
-this differs from a source negation, which also requires definedness.
+`checkAll` conjoins the complete interpreted attached properties of the selected
+assertions (yielding `Formula.truth` for the empty batch `[]`) and negates that
+conjunction classically, preserving strict definedness and parent cancellation
+across mixed root and nested owners. Both differ from a source negation, which
+also requires definedness.
 
 ## Full-profile proof components
 
@@ -290,7 +296,11 @@ and enforcing static integer-target reference stability on `staticIntRefPool & l
 preserve both full soundness and bounded completeness. `modifiers_source`
 retains the unoptimized contract for explicit core erasure.
 `command_source` distinguishes classical failure of the whole asserted property
-from strict source negation.
+(or batch conjunction for `checkAll`) from strict source negation.
+`sourceResult_checkAll_iff`, `sourceResult_checkAll_nil` and
+`sourceResult_checkAll_singleton` characterize batch counterexamples directly;
+`SemanticsBridge.Behavioral.Properties.assertions_failure` links batch
+counterexamples to universal assertion conjunction.
 
 `Full.compiled_sound` composes these results: successful compilation and actual
 target satisfaction yield checked decoding and `SourceResult` on the completed
@@ -309,18 +319,30 @@ realization with `ObservesCompletion` data equations. The proved
 `ObservesCompletion.valid` and `sourceResult` transport its structure and query
 meaning to completion; neither completed validity nor formula agreement is
 assumed from the caller. Unused source identities need not be enumerated.
+The explicit batch corollaries `compiled_checkAll_sound`,
+`compiled_checkAll_complete`, `compiled_checkAll_complete_observed`,
+`compiled_checkAll_unsat_implies_each`,
+`compiled_checkAll_unsat_implies_each_observed`, `compiled_checkAll_of_single`
+and `compiled_checkAll_unsat_implies_single_unsat` prove that batch UNSAT rules
+out every fitting counterexample (and every single-assertion target witness at
+the same bounds and fuel) for every assertion in the batch, while any fitting
+counterexample to any batched assertion yields a satisfying batch target.
 
 `TargetDefined.formula_defined` and the actual lowering's `CountFree.lowerAt`
 certificate derive arithmetic totality from the checked target syntax, even in
 inactive alternatives. This permits an undefined source assertion to yield a
 defined target counterexample. `frontend_sound` and `frontend_complete` compose
 the full compiler with successful source elaboration;
-`frontend_complete_observed` retains the original source carrier. `elaborate_source` retains
-every authored and generated header derivation; `check_model` and `run_model`
-identify the model in actual frontend requests. `check_source` preserves the
-assertion index and `run_source` preserves every scenario body, span and attachment
-in order through the existing list traversal. Source declaration binding
-supplies the implicit primitive integer declaration even for an empty model.
+`frontend_complete_observed` retains the original source carrier, and
+`frontend_checkAll_sound`, `frontend_checkAll_complete_observed` and
+`frontend_checkAll_unsat_implies_each_observed` specialize them to `e.checkAll`.
+`elaborate_source` retains every authored and generated header derivation;
+`check_model`, `checkAll_model`, `checkBatch_model` and `run_model` identify
+the model in actual frontend requests. `check_source`, `checkAll_source` and
+`checkBatch_source` preserve the selected assertion index/indices and
+`run_source` preserves every scenario body, span and attachment in order through
+the existing list traversal. Source declaration binding supplies the implicit
+primitive integer declaration even for an empty model.
 
 The full-profile Analyzer fixtures in `BehavioralFullNative`,
 `BehavioralFullExpressionsNative`, `BehavioralFullPatternsNative`,

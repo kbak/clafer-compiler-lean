@@ -98,6 +98,24 @@ theorem command_source (r : Request k) (b : Bounds) (fuel : Nat)
       cases pair
       simp only [SourceCommand, cmd, commandHolds]
       exact not_congr (rep.constraint_source b fuel p primitive capacity pass facts valid _ _ result)
+  | checkAll indices =>
+    cases result : (indices.map (r.model.assertions[·])).mapM (constraint r.model.structural b fuel) with
+    | error err => simp only [commandResult, cmd, result, bind, Except.bind] at success; contradiction
+    | ok formulas =>
+      have pair : (Backend.Alloy.CommandKind.check, Backend.Alloy.Behavioral.Full.Expressions.all formulas) = (kind, body) := by
+        simpa only [commandResult, cmd, result, bind, Except.bind, pure, Except.pure, Except.ok.injEq] using success
+      cases pair
+      have paired := Expressions.mapM_ok _ _ _ result
+      have built : ∀ formula ∈ formulas, formula.Built := by
+        exact (paired_forall (P := fun _ => True) (Q := Formula.Built) paired
+          (fun a formula run => iff_true_intro (constraint_built _ b fuel a formula run))).mpr
+          (fun _ _ => True.intro)
+      simp only [SourceCommand, cmd, commandHolds]
+      apply not_congr
+      refine (all_list_holds formulas built).trans ?_
+      refine (rep.constraints_source b fuel p primitive capacity model facts valid
+        (indices.map (r.model.assertions[·])) formulas result).trans ?_
+      simp only [List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
   | run scenario =>
     cases result : scenario.mapM (constraint r.model.structural b fuel) with
     | error err => simp [commandResult, cmd, result, bind, Except.bind] at success

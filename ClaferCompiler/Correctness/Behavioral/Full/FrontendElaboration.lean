@@ -98,6 +98,56 @@ theorem check_source {source : Document} (e : Elaborated source)
     exact ⟨⟨index, h⟩, rfl, rfl⟩
   · contradiction
 
+-- [proof->req~compiler-behavioral-property-commands~1]
+theorem checkAll_model {source : Frontend.Behavioral.Document} (e : Elaborated source) :
+    e.checkAll.model = e.model := rfl
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+theorem checkAll_source {source : Document} (e : Elaborated source) :
+    e.checkAll = ⟨e.model, .checkAll (List.finRange e.model.assertions.length)⟩ := rfl
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+theorem checkBatch_model {source : Frontend.Behavioral.Document}
+    (e : Elaborated source) (indices : List Nat)
+    {request : Backend.Alloy.Behavioral.Full.Request e.declarations.resolved.count}
+    (success : e.checkBatch indices = .ok request) : request.model = e.model := by
+  unfold Elaborated.checkBatch at success
+  simp only [bind, Except.bind] at success
+  split at success
+  · contradiction
+  · cases success; rfl
+
+-- [proof->req~compiler-behavioral-property-commands~1]
+theorem checkBatch_source {source : Document} (e : Elaborated source) (indices : List Nat)
+    {request : Backend.Alloy.Behavioral.Full.Request e.declarations.resolved.count}
+    (success : e.checkBatch indices = .ok request) :
+    ∃ selected : List (Fin e.model.assertions.length),
+      selected.map Fin.val = indices ∧ request = ⟨e.model, .checkAll selected⟩ := by
+  unfold Elaborated.checkBatch at success
+  simp only [ValueRules.bind_success] at success
+  obtain ⟨selected, mapped, result⟩ := success
+  cases Except.ok.inj result
+  refine ⟨selected, ?_, rfl⟩
+  have rel : Traversal.Related (fun idx (i : Fin e.model.assertions.length) => i.val = idx)
+      indices selected :=
+    Traversal.list_relation (by
+      intro idx i h
+      split at h
+      · cases h; rfl
+      · contradiction) mapped
+  clear mapped result
+  induction indices generalizing selected with
+  | nil =>
+    cases selected with
+    | nil => rfl
+    | cons _ _ => exact absurd rel.1 (by simp)
+  | cons idx rest ih =>
+    cases selected with
+    | nil => exact absurd rel.1 (by simp)
+    | cons sel tail =>
+      obtain ⟨head, tailRel⟩ := rel.of_cons
+      simp [head, ih tail tailRel]
+
 theorem run_model {source : Frontend.Behavioral.Document}
     (e : Elaborated source)
     (scenarios : List (ScenarioSource e.declarations.resolved.count))
