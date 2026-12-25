@@ -60,6 +60,10 @@ structure Options where
 def argumentError (message : String) : Diagnostic :=
   { code := "cli.arguments", phase := "arguments", message }
 
+def valueOptions : List String :=
+  ["--bounds", "--output", "--objects", "--bitwidth", "--diagnostics", "--format",
+   "--assertion", "--scenario", "--owner"]
+
 def optionPairs (args : List String) : Except Diagnostic (List (String × String) × Bool) := do
   let (pending, pairs, sym) ← args.foldlM
     (fun (state : Option String × List (String × String) × Bool) value =>
@@ -68,11 +72,10 @@ def optionPairs (args : List String) : Except Diagnostic (List (String × String
         if value == "--symmetry-breaking" then
           if state.2.2 then throw (argumentError "duplicate option")
           else pure (none, state.2.1, true)
+        else if !valueOptions.contains value then
+          throw (argumentError "unknown option")
         else pure (some value, state.2.1, state.2.2)
       | some key => do
-        if !["--bounds", "--output", "--objects", "--bitwidth", "--diagnostics", "--format",
-            "--assertion", "--scenario", "--owner"].contains key then
-          throw (argumentError "unknown option")
         if state.2.1.any (fun entry => entry.1 == key) then throw (argumentError "duplicate option")
         pure (none, (key, value) :: state.2.1, state.2.2)) (none, [], false)
   if pending.isSome then throw (argumentError "missing option value")
@@ -104,6 +107,9 @@ def options (args : List String) : Except Diagnostic Options := do
       throw (argumentError "--format requires behavioral compilation")
   if symmetryBreaking && command != "compile-behavioral-source" then
     throw (argumentError "--symmetry-breaking requires compile-behavioral-source")
+  if symmetryBreaking &&
+      ["rich", "core", "rich-json", "core-json"].contains ((get "--format").getD "alloy") then
+    throw (argumentError "--symmetry-breaking requires alloy or json output format")
   if ["--assertion", "--scenario", "--owner"].any (fun key => (get key).isSome) &&
       command != "compile-behavioral-source" then
     throw (argumentError "property/scenario options require compile-behavioral-source")
@@ -165,8 +171,8 @@ def jsonDiagnostics (args : List String) : Bool :=
       else match state.1 with
       | some key => (none, key == "--diagnostics" && arg == "json")
       | none =>
-        if arg == "--symmetry-breaking" then (none, false)
-        else (some arg, false))
+        if valueOptions.contains arg then (some arg, false)
+        else (none, false))
     (none, false)).2
 
 def sourceName (d : Structural.DeclarationMap) : Text.SourceName := {
