@@ -58,10 +58,10 @@ mutual
       obtain ⟨S₁, _, h₁, _, eq⟩ := lift_some value
       subst S
       exact (collection_bound hb hρ left h₁).diff
-    | step _ allowed _ =>
-      obtain ⟨T, _, eq⟩ := Option.map_eq_some_iff.mp value
+    | step body allowed _ =>
+      obtain ⟨T, ht, eq⟩ := Option.map_eq_some_iff.mp value
       subst S
-      exact hb.steps _ allowed t T
+      exact hb.step_bound allowed t (collection_bound hb hρ body ht)
     | ofType body =>
       obtain ⟨T, ht, eq⟩ := Option.map_eq_some_iff.mp value
       subst S
@@ -118,6 +118,13 @@ mutual
         ⟨sets[ix.1], List.getElem_mem _, hix⟩
       have capture := (family_bound hsets).singleton_member member
       exact integer_bound hb (hρ.push capture) body hnumber
+    | filteredFold dom _ body _ =>
+      rw [integer_filteredFold] at value
+      obtain ⟨S, hs, hz⟩ := Option.bind_eq_some_iff.mp value
+      have hdom := collection_bound hb hρ dom hs
+      apply filteredFold_range _ hdom.finite hdom.card _ _ ?_ hz
+      intro x hx number hnumber
+      exact integer_bound hb (hρ.push (hdom.singleton_member hx)) body hnumber
     | ite _ yes no _ =>
       rw [integer_ite] at value
       rcases conditional_choice value with yesValue | noValue

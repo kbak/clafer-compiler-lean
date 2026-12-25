@@ -437,3 +437,60 @@ class BehavioralSourceCLITests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (2, b''))
         self.assertEqual(json.loads(result.stderr)['code'], 'behavioral.unknown-name')
         self.assertNotIn(b'clafer-warning', result.stderr)
+
+    # [utest->req~compiler-behavioral-partial-lowering~1]
+    # [utest->req~compiler-rich-core-explicit~1]
+    def test_filtered_aggregate_cli_and_explicit_roundtrip(self):
+        source = (
+            'abstract Server\n'
+            '  ram -> int\n'
+            '  [sum v : VM where v.host = this | v.ram <= ram]\n'
+            'abstract VM\n'
+            '  ram -> int\n'
+            '  host -> Server\n'
+            's1 : Server\n'
+            'v1 : VM\n'
+        )
+        b_small = bounds(8, objects=6, width=3, low=0, high=3, steps=1)
+        b_small['profile'] = 'behavioral-rich-core/1'
+        for row in b_small['declarations'][1:]:
+            row['size'] = 2
+        overflow = self.compile(source=source, b=b_small)
+        self.assertEqual((overflow.returncode, overflow.stdout), (3, b''))
+        self.assertEqual(json.loads(overflow.stderr)['code'], 'behavioral.integer-range')
+        b = bounds(8, objects=6, width=4, low=0, high=3, steps=1)
+        b['profile'] = 'behavioral-rich-core/1'
+        for row in b['declarations'][1:]:
+            row['size'] = 2
+        p = self.product(source=source, b=b)
+        body = p['resolved']['constraints'][0]['body']
+        self.assertIn('filteredFold', json.dumps(body))
+        for fmt in ('rich', 'core'):
+            exported = self.compile(source=source, b=b, extra=['--format', fmt])
+            self.assertEqual((exported.returncode, exported.stderr), (0, b''), fmt)
+            (self.work / f'{fmt}.json').write_bytes(exported.stdout)
+            replayed = self.call(['compile-behavioral-explicit', f'{fmt}.json',
+                                  '--bounds', 'bounds.json', '--output', '-'])
+            self.assertEqual((replayed.returncode, replayed.stderr), (0, b''), fmt)
+            self.assertEqual(replayed.stdout.decode(), p['alloy'], fmt)
+
+    # [utest->req~compiler-behavioral-partial-lowering~1]
+    def test_filtered_aggregate_initializer_and_two_sided_bounds(self):
+        # Declaration initializer with filtered aggregate avoids integerCollection/coverPool blowup.
+        init_src = 'A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n'
+        init_b = bounds(4, objects=5, width=5, low=-3, high=3, steps=1)
+        for row in init_b['declarations'][1:]:
+            row['size'] = 2
+        init_p = self.product(source=init_src, b=init_b)
+        self.assertIn('filteredFold', json.dumps(init_p['resolved']['constraints']))
+        self.assertLess(len(init_p['alloy'].encode()), 500_000)
+
+        # Two-sided filtered aggregate comparison scales additively without Cartesian blowup.
+        cmp_src = 'A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | w.x]\n'
+        for size, objects, limit in ((2, 5, 600_000), (3, 6, 3_000_000)):
+            with self.subTest(size=size, objects=objects):
+                cmp_b = bounds(3, objects=objects, width=5, low=-3, high=3, steps=1)
+                for row in cmp_b['declarations'][1:]:
+                    row['size'] = size
+                cmp_p = self.product(source=cmp_src, b=cmp_b)
+                self.assertLess(len(cmp_p['alloy'].encode()), limit)

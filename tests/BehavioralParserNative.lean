@@ -38,6 +38,10 @@ def render (source : String) (initial : List Task) : Option (String × Bool) := 
         tasks := [.text ("(" ++ t.text ++ (if disj.isSome then " disj " else " ") ++
             String.intercalate ";" (ns.map (·.text)) ++ " "),
           .expr domain, .text " ", .expr body, .text ")"] ++ tasks
+      | .filteredAggregate t binder domain filter body _ =>
+        valid := valid && [t, binder].all (fun tok => Parser.spanValid source tok.span)
+        tasks := [.text ("(" ++ t.text ++ " " ++ binder.text ++ " "), .expr domain,
+          .text " where ", .expr filter, .text " | ", .expr body, .text ")"] ++ tasks
       | .letSet t n v body _ =>
         valid := valid && [t, n].all (fun t => Parser.spanValid source t.span)
         tasks := [.text ("(let " ++ n.text ++ " "), .expr v, .text " ", .expr body, .text ")"] ++ tasks

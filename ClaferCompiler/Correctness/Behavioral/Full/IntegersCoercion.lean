@@ -87,7 +87,7 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
     (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t lets))
     (positive : 0 < w) (small : w ≤ 16)
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ x ∈ S, ∃ entry ∈ aliases,
+    (cover : ∀ x ∈ S, x ∈ completeIntegers.domain → ∃ entry ∈ aliases,
       Mixed.Unary (completionAtom labels) {x} (entry.eval s w τ e t lets))
     (bound : S.ncard ≤ estimate.budget)
     (values : ∀ z, Sum.inr z ∈ S → estimate.values.Contains z)
@@ -102,11 +102,12 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
     obtain ⟨typedTarget, _⟩ := (Encoding.holds_and (.subset _ _) (.equal _ _)).mp guard
     have typed := (subset_ints labels rows positive small fits).mp typedTarget
     obtain ⟨decode, singles, nodup, source⟩ := Selection.source_heads (Sum.inr 0)
-      (completionAtom labels).injective rows terms cover bound selected
+      (completionAtom labels).injective rows terms (fun x hx => cover x hx (typed hx)) bound selected
     let zs := (heads.map decode).map completeIntegers.decode
     have size : zs.length ≤ estimate.budget := by
       simpa only [zs, List.length_map,
-        source_selection_cardinality (completionAtom labels).injective rows terms cover bound selected] using bound
+        source_selection_cardinality (completionAtom labels).injective rows terms
+          (fun x hx => cover x hx (typed hx)) bound selected] using bound
     have valueBound : ∀ z ∈ zs, estimate.values.Contains z := by
       intro z hz
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hz
@@ -145,7 +146,7 @@ theorem coercionBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
         ∃ entry ∈ aliases, (entry.eval s w τ e t lets).eraseDups = [row] := by
       intro row hr
       obtain ⟨x, hx, rfl⟩ := (rows row).mp hr
-      obtain ⟨entry, he, hsingle⟩ := cover x hx
+      obtain ⟨entry, he, hsingle⟩ := cover x hx (typed hx)
       exact ⟨entry, he, Mixed.unary_singleton_rows hsingle⟩
     have rowBound : (r.eval s w τ e t lets).toFinset.card ≤ estimate.budget := by
       rw [Mixed.unary_card (completionAtom labels).injective rows]
@@ -183,7 +184,7 @@ theorem coerce (labels : Fin o ↪ Nat) {source : Option (Set (Completion o))} {
     (aliases : List Rel) (estimate : IR.Behavioral.Expression.Ranges.CollectionEstimate)
     (positive : 0 < w) (small : w ≤ 16)
     (terms : ∀ entry ∈ aliases, entry.Term)
-    (cover : ∀ S, source = some S → ∀ x ∈ S, ∃ entry ∈ aliases,
+    (cover : ∀ S, source = some S → ∀ x ∈ S, x ∈ completeIntegers.domain → ∃ entry ∈ aliases,
       Mixed.Unary (completionAtom labels) {x} (entry.eval s w τ e t lets))
     (bound : ∀ S, source = some S → S.ncard ≤ estimate.budget)
     (values : ∀ S, source = some S → ∀ z, Sum.inr z ∈ S → estimate.values.Contains z)
@@ -195,6 +196,115 @@ theorem coerce (labels : Fin o ↪ Nat) {source : Option (Set (Completion o))} {
   collectionBind ha _ _ (coercionBody_built aliases estimate)
     (fun S r hs _ rows => coercionBody_source labels S aliases estimate r rows positive small terms
       (cover S hs) (bound S hs) (values S hs) (fits S hs) sumFits)
+
+def coerceSingletonBody (range : IR.Expr.Interval) (r : Rel) : Value Integer :=
+  ⟨[(.unary .neg (.mult .some r), .literal 0),
+    (.binary .conj (.mult .one r) (.subset r .ints), .scalar range.lower range.upper r)]⟩
+
+theorem coerceSingletonBody_built (range : IR.Expr.Interval) (r : Rel) :
+    Full.Value.Built (coerceSingletonBody range r) := by
+  intro g x hg
+  simp only [coerceSingletonBody, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hg
+  rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩
+  · exact .unary .neg (.mult _ _)
+  · exact .binary .conj (.mult _ _) (.subset _ _)
+
+theorem coerceSingletonBody_meaning (range : IR.Expr.Interval) (r : Rel) :
+    Full.Value.Meaning s w τ e t (coerceSingletonBody range r) n lets ↔
+      (n = .literal 0 ∧ (Formula.unary .neg (.mult .some r)).Holds s w τ e t lets) ∨
+      (n = .scalar range.lower range.upper r ∧
+        (Formula.binary .conj (.mult .one r) (.subset r .ints)).Holds s w τ e t lets) := by
+  simp only [coerceSingletonBody, Full.Value.Meaning, List.mem_cons, List.not_mem_nil, or_false,
+    Prod.mk.injEq]
+  aesop
+
+private theorem zero_fits_width {w : Nat} (positive : 0 < w) (small : w ≤ 16) :
+    Backend.Alloy.fitsInt w 0 = true := by
+  have pow : 0 < 2 ^ (w - 1) := Nat.pow_pos (by decide)
+  simp only [Backend.Alloy.fitsInt, Bool.and_eq_true, decide_eq_true_eq,
+    Backend.Alloy.minInt, Backend.Alloy.maxInt]
+  refine ⟨⟨⟨positive, small⟩, ?_⟩, ?_⟩
+  · exact decide_eq_true (neg_nonpos.mpr (Int.natCast_nonneg _))
+  · exact decide_eq_true (sub_nonneg.mpr (Int.ofNat_le.mpr pow))
+
+-- [proof->req~compiler-behavioral-partial-lowering~1]
+theorem coerceSingletonBody_source (labels : Fin o ↪ Nat) (S : Set (Completion o))
+    (range : IR.Expr.Interval) (r : Rel)
+    (rows : Mixed.Unary (completionAtom labels) S (r.eval s w τ e t lets))
+    (positive : 0 < w) (small : w ≤ 16)
+    (bound : S.ncard ≤ 1)
+    (values : ∀ z, Sum.inr z ∈ S → range.Contains z)
+    (fits : ∀ z, Sum.inr z ∈ S → Backend.Alloy.fitsInt w z = true) :
+    IntegerObservation s w τ e t
+      (Clafer.Behavioral.IntegerObservation.coerce completeIntegers S)
+      (coerceSingletonBody range r) lets := by
+  refine ⟨coerceSingletonBody_built range r, ?_, ?_⟩
+  · intro n hn
+    rcases (coerceSingletonBody_meaning range r).mp hn with ⟨rfl, hno⟩ | ⟨rfl, hone⟩
+    · have hempty : S = ∅ := by
+        apply Set.eq_empty_iff_forall_notMem.mpr
+        intro x hx
+        have hmem : [completionAtom labels x] ∈ (r.eval s w τ e t lets).eraseDups :=
+          List.mem_eraseDups.mpr ((rows _).mpr ⟨x, hx, rfl⟩)
+        have hsome : (Formula.mult .some r).Holds s w τ e t lets := by
+          change Backend.Alloy.Multiplicity.holds .some (r.eval s w τ e t lets).eraseDups.length = true
+          simp [Backend.Alloy.Multiplicity.holds, List.length_pos_of_mem hmem]
+        exact ((Encoding.holds_neg (.mult .some r)).mp hno) hsome
+      subst hempty
+      refine ⟨0, ?_, .literal 0, (Backend.Alloy.boundedInt_some_iff w 0).mpr (zero_fits_width positive small)⟩
+      exact coerce_source_list (S := (∅ : Set (Completion o))) completeIntegers [] List.nodup_nil (by simp) (by simp)
+    · rw [extract_guard r (Mixed.unary_rows rows) positive small, Mixed.unary_rowSet rows,
+        completionAtom_extract] at hone
+      obtain ⟨z, hz, hfit⟩ := hone
+      have hS : S = {Sum.inr z} := (completeIntegers.extract_eq_some_iff S z).mp hz
+      obtain ⟨lo, hi⟩ := values z (by simp [hS])
+      refine ⟨z, ?_, .scalar _ _ _,
+        completed_extract_some labels S r (Mixed.unary_rows rows) (Mixed.unary_rowSet rows) hz lo hi hfit⟩
+      have hcoerce := coerce_source_list (S := S) completeIntegers [Sum.inr z] (List.nodup_singleton _)
+        (by intro x; simp [hS])
+        (by intro x hx; rw [hS] at hx; obtain rfl := Set.mem_singleton_iff.mp hx; exact ⟨z, rfl⟩)
+      simpa [completeIntegers] using hcoerce
+  · intro z hz
+    obtain ⟨hfin, typed⟩ := (Clafer.Behavioral.IntegerObservation.coerce_defined_iff completeIntegers S).mp ⟨z, hz⟩
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp bound with h0 | h1
+    · have hS : S = ∅ := (Set.ncard_eq_zero hfin).mp h0
+      subst hS
+      refine ⟨.literal 0, (coerceSingletonBody_meaning range r).mpr (Or.inl ⟨rfl, ?_⟩)⟩
+      apply (Encoding.holds_neg (.mult .some r)).mpr
+      intro hsome
+      change Backend.Alloy.Multiplicity.holds .some (r.eval s w τ e t lets).eraseDups.length = true at hsome
+      simp only [Backend.Alloy.Multiplicity.holds, decide_eq_true_eq] at hsome
+      cases hr : (r.eval s w τ e t lets).eraseDups with
+      | nil => simp [hr] at hsome
+      | cons row _ =>
+        have hmem : row ∈ r.eval s w τ e t lets := List.mem_eraseDups.mp (by simp [hr])
+        obtain ⟨x, hx, _⟩ := (rows row).mp hmem
+        exact hx
+    · obtain ⟨x, rfl⟩ := Set.ncard_eq_one.mp h1
+      obtain ⟨i, hi⟩ := typed (Set.mem_singleton x)
+      change Sum.inr i = x at hi
+      subst x
+      have hextract : (completeIntegers (o := o)).extract {Sum.inr i} = some i :=
+        ((completeIntegers (o := o)).extract_eq_some_iff {Sum.inr i} i).mpr rfl
+      refine ⟨.scalar range.lower range.upper r,
+        (coerceSingletonBody_meaning range r).mpr (Or.inr ⟨rfl, ?_⟩)⟩
+      rw [extract_guard r (Mixed.unary_rows rows) positive small, Mixed.unary_rowSet rows,
+        completionAtom_extract]
+      exact ⟨i, hextract, fits i (Set.mem_singleton _)⟩
+
+-- [proof->req~compiler-behavioral-partial-lowering~1]
+theorem coerceSingleton (labels : Fin o ↪ Nat) {source : Option (Set (Completion o))} {a : Value Rel}
+    (ha : CollectionObservation s w τ e t (completionAtom labels) source a lets)
+    (range : IR.Expr.Interval) (positive : 0 < w) (small : w ≤ 16)
+    (bound : ∀ S, source = some S → S.ncard ≤ 1)
+    (values : ∀ S, source = some S → ∀ z, Sum.inr z ∈ S → range.Contains z)
+    (fits : ∀ S, source = some S → ∀ z, Sum.inr z ∈ S → Backend.Alloy.fitsInt w z = true) :
+    IntegerObservation s w τ e t
+      (source.bind (Clafer.Behavioral.IntegerObservation.coerce completeIntegers))
+      (integerCoerceSingleton range a) lets :=
+  collectionBind ha _ _ (coerceSingletonBody_built range)
+    (fun S r hs _ rows => coerceSingletonBody_source labels S range r rows positive small
+      (bound S hs) (values S hs) (fits S hs))
 
 end IntegerObservation
 end ClaferCompiler.Correctness.Behavioral.Full

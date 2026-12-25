@@ -76,6 +76,7 @@ def step (m : IR.Structural.Core k) (next : Pass k) : Pass k where
     | .binary op a b => return node "binary" [toJson (binary op)] [← next.integer a, ← next.integer b]
     | .negate a => return node "negate" [] [← next.integer a]
     | .fold op ds a => return node "fold" [toJson (foldName op)] [← next.collections ds, ← next.integer a]
+    | .filteredFold op d f a => return node "filteredFold" [toJson (foldName op)] [← next.collection d, ← next.formula f, ← next.integer a]
     | .ite c a b => return node "ite" [] [← next.formula c, ← next.integer a, ← next.integer b]
   collections := fun a => do
     match a with

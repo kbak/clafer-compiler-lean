@@ -1,6 +1,7 @@
 module
 
 public import ClaferCompiler.Correctness.Behavioral.Full.RangesValues
+public import Clafer.Behavioral.FilteredAggregate
 public import Mathlib.Logic.Equiv.Prod
 public import Mathlib.Data.Fintype.Card
 
@@ -48,6 +49,44 @@ theorem fold_range (op : Fold) {S : Set U} (finite : S.Finite)
       simpa [SemanticsBridge.BehavioralArithmetic.fold, values] using (Option.some.inj result).symm
     rw [eq]
     exact SemanticsBridge.BehavioralArithmetic.fold_product_range size members
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+theorem guardedRange_contains_value (op : Fold) {r : Interval} {z : Int} (h : r.Contains z) :
+    (guardedRange op r).Contains z :=
+  ⟨(min_le_left _ _).trans h.1, h.2.trans (le_max_left _ _)⟩
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+theorem guardedRange_contains_identity (op : Fold) (r : Interval) :
+    (guardedRange op r).Contains (SemanticsBridge.BehavioralArithmetic.fold op).identity := by
+  cases op with
+  | sum =>
+    exact ⟨(min_le_right _ _).trans (le_refl 0), (le_refl 0).trans (le_max_right _ _)⟩
+  | product =>
+    exact ⟨(min_le_right _ _).trans (le_refl 1), (le_refl 1).trans (le_max_right _ _)⟩
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+/-- Filtered comprehension fold bounds include the neutral identity (`0`/`1`) on
+filtered-out elements via `guardedRange`, reusing `foldFiltered_eq_guarded_sum`. -/
+theorem filteredFold_range (op : Fold) {S : Set U} (finite : S.Finite)
+    (count : S.ncard ≤ budget) (pred : U → Option Prop) (value : U → Option Int)
+    (bounded : ∀ x ∈ S, ∀ z, value x = some z → r.Contains z)
+    (result : (SemanticsBridge.BehavioralArithmetic.fold op).evalFiltered S pred value = some z) :
+    (foldRange op budget (guardedRange op r)).Contains z := by
+  classical
+  rw [Clafer.Behavioral.FilteredAggregate.foldFiltered_eq_guarded_sum] at result
+  apply fold_range op finite count _ ?_ result
+  intro x hx w hw
+  unfold Clafer.Behavioral.FilteredAggregate.guardedTerm at hw
+  cases hp : pred x with
+  | none => simp [hp] at hw
+  | some P =>
+    simp only [hp] at hw
+    by_cases hP : P
+    · simp only [ite_eq_left hP] at hw
+      exact guardedRange_contains_value op (bounded x hx w hw)
+    · simp only [ite_eq_right hP, Option.some.injEq] at hw
+      subst hw
+      exact guardedRange_contains_identity op r
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 theorem occurrences_card (domains : List (Set U))

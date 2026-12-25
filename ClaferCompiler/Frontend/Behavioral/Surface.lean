@@ -15,6 +15,7 @@ inductive Expr where
   | binary (op : Token) (left right : Expr) (span : SourceSpan)
   | quantified (quantifier : Token) (disjoint : Option Token) (binders : List Name)
       (domain body : Expr) (span : SourceSpan)
+  | filteredAggregate (op : Token) (binder : Name) (domain filter body : Expr) (span : SourceSpan)
   | letSet (token : Token) (binder : Name) (value body : Expr) (span : SourceSpan)
   | conditional (token : Token) (condition yes no : Expr) (span : SourceSpan)
   | transition (arrow : Token) (source : Expr) (guard : Option Expr) (target : Expr)
@@ -26,6 +27,7 @@ inductive Expr where
 def Expr.span : Expr → SourceSpan
   | .name t | .integer t _ => t.span
   | .unary _ _ s | .binary _ _ _ s | .quantified _ _ _ _ _ s
+  | .filteredAggregate _ _ _ _ _ s
   | .letSet _ _ _ _ s | .conditional _ _ _ _ s | .transition _ _ _ _ s
   | .pattern _ _ _ _ _ _ s | .parens _ s => s
 

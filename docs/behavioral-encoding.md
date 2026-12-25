@@ -203,9 +203,33 @@ and arithmetic remain supported, including a captured integer as `this`.
 
 `Full.Expressions.lowerAt` translates sets, collection families, scalar integers,
 predicates, grouped atoms and formulas. Guarded values preserve missing results,
-strict conditional branches, singleton extraction, implicit sum coercion, empty
-extrema and repeated fold occurrences. Arithmetic admission covers intermediate
-values and fold prefixes. Ordered grouped tuples count the original raw body;
+strict conditional branches, singleton extraction, implicit sum coercion
+(including `integerCoerceSingleton` when `budget ≤ 1`), empty
+extrema, repeated fold occurrences, and filtered comprehension aggregates
+(`filteredFold`). Filtered comprehensions enforce D3-strict filter definedness
+across all domain members while guarding body definedness by raw value-barrier
+filter truth and emitting neutral `0` (`sum`) or `1` (`product`) on filtered-out
+elements via `integerGuarded`. In predicate positions (`compare` and scalar
+`equal`) and closed integer declaration initializers (`Atom.equalClosed` with an
+integer RHS via `lowerEqualClosedInteger`), `lowerFilteredFold` lowers the
+domain using exact-cardinality nested `Formula.exists_` quantification
+(`quantifyExact` over `0..budget`) together with direct scalar comparison
+(`lowerIntegerCompare` / `lowerIntegerCollectionEqual` /
+`lowerEqualClosedInteger`), avoiding `coverPool` subset and `integerCollection`
+blowup. When both operands of `lowerIntegerCompare` are filtered
+comprehensions, `lowerIntegerCompare` decouples the two `lowerFilteredFold`
+quantifications through a shared existential integer witness
+(`Formula.exists_ .ints`), comparing `lhs = z` and `z cmp rhs` additively
+rather than forming the multiplicative Cartesian product of both fold branch
+trees; `lowerEqualClosedInteger` similarly shifts the closed LHS set expression
+across the RHS quantifier depth. In nested arithmetic contexts,
+`lowerStep.integer .filteredFold` falls back to `foldSelect` (taking the rigid
+exact-singleton fast path when applicable, and otherwise `Value.selections`
+over range-filtered captured domain aliases).
+Range analysis (`IR.Behavioral.Ranges`) combines per-step fanout bounds
+(`stepFanout` for functional `parent`/`deref` and bounded `child` steps) with
+intermediate arithmetic, fold prefix, and neutral-identity bounds
+(`guardedRange`). Ordered grouped tuples count the original raw body;
 ordinary source negation uses the separate signed translation.
 
 `letSet` lowering in `Full.Expressions` uses `IR.Behavioral.Ranges` lower-bound
@@ -270,7 +294,9 @@ explicit data invariants. The range and completion proofs remain outside the
 runtime dependency graph.
 
 `Expressions.lowerAt_preserves` proves preservation by induction over the actual
-seven-part recursive pass. `lower_preserves` derives its range certificate from
+seven-part recursive pass (including `filteredFoldStep`, reusing upstream
+`Clafer.Behavioral.FilteredAggregate.foldFiltered_eq_guarded_sum` and
+`guarded_observation` for non-strict body definedness). `lower_preserves` derives its range certificate from
 successful admission. `Correctness.Behavioral.Full.LetAnalysis` proves the four
 `letSet` lowering paths sound: `VarsOk*` tracks active and rigid variable
 occurrences across scopes, `isRigid_sound` derives relation stability from

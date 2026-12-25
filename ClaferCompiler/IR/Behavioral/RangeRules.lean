@@ -32,6 +32,19 @@ structure Inputs (k : Nat) where
   steps : Step k → CollectionEstimate
   extentAllowed : Vector Bool k := Vector.replicate k true
   stepAllowed : Step k → Bool := fun _ => true
+  stepFanout : Step k → Option Nat := fun _ => none
+
+/-- Refine a global step image estimate using a proved per-source fanout upper
+bound (for example functional `parent`/`deref` steps or finite local child
+multiplicities). -/
+def stepEstimate (source image : CollectionEstimate) (fanout : Option Nat) : CollectionEstimate :=
+  match fanout with
+  | none => image
+  | some limit => ⟨min (source.budget * limit) image.budget, image.values, 0⟩
+
+@[simp] theorem stepEstimate_values (source image : CollectionEstimate) (fanout : Option Nat) :
+    (stepEstimate source image fanout).values = image.values := by
+  cases fanout <;> rfl
 
 abbrev Context (n : Nat) := Vector CollectionEstimate n
 
@@ -52,8 +65,10 @@ inductive SetBound (b : Inputs k) (Γ : Context n) : SetExpr k n → CollectionE
   | union (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.union a c) (union x y)
   | inter (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.inter a c) (intersection x y)
   | diff (left : SetBound b Γ a x) (right : SetBound b Γ c y) : SetBound b Γ (.diff a c) (relaxed x)
-  | step (body : SetBound b Γ a x) (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) : SetBound b Γ (.step s a) (b.steps s)
-  | thisStep (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) : SetBound b Γ (.thisStep s) (b.steps s)
+  | step (body : SetBound b Γ a x) (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) :
+      SetBound b Γ (.step s a) (stepEstimate x (b.steps s) (b.stepFanout s))
+  | thisStep (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) :
+      SetBound b Γ (.thisStep s) (stepEstimate b.context (b.steps s) (b.stepFanout s))
 
 def family (ds : List CollectionEstimate) : CollectionEstimate :=
   match ds with
@@ -62,6 +77,11 @@ def family (ds : List CollectionEstimate) : CollectionEstimate :=
 
 def foldRange (op : Fold) (budget : Nat) (values : Interval) : Interval :=
   match op with | .sum => setSumRange budget values | .product => productRange budget values
+
+/-- Extend a body interval with the neutral fold identity (`0` for `sum`, `1` for
+`product`) so guarded terms on filtered-out elements remain inside the checked range. -/
+def guardedRange (op : Fold) (values : Interval) : Interval :=
+  hull values (match op with | .sum => ⟨0, 0⟩ | .product => ⟨1, 1⟩)
 
 mutual
   /-- Constructor rules retain every intermediate obligation, including both
@@ -76,7 +96,8 @@ mutual
     | union (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.union a c) (union x y)
     | inter (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.inter a c) (intersection x y)
     | diff (left : CollectionBound b Γ a x) (right : CollectionBound b Γ c y) : CollectionBound b Γ (.diff a c) (relaxed x)
-    | step (body : CollectionBound b Γ a r) (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) : CollectionBound b Γ (.step s a) (b.steps s)
+    | step (body : CollectionBound b Γ a r) (allowed : b.stepAllowed s = true) (fits : (b.steps s).values.fits b.width = true) :
+        CollectionBound b Γ (.step s a) (stepEstimate r (b.steps s) (b.stepFanout s))
     | ofType (body : CollectionBound b Γ a r) : CollectionBound b Γ (.ofType d a) (relaxed r)
     | ite (condition : FormulaBound b Γ c) (yes : CollectionBound b Γ a x) (no : CollectionBound b Γ d y) :
         CollectionBound b Γ (.ite c a d) (selected x y)
@@ -94,6 +115,11 @@ mutual
         (body : IntegerBound b (push Γ (singleton (family bounds))) a r)
         (fits : (foldRange op (family bounds).budget r).fits b.width = true) :
         IntegerBound b Γ (.fold op ds a) (foldRange op (family bounds).budget r)
+    | filteredFold (domain : CollectionBound b Γ d dom)
+        (filter : FormulaBound b (push Γ (singleton dom)) f)
+        (body : IntegerBound b (push Γ (singleton dom)) a r)
+        (fits : (foldRange op dom.budget (guardedRange op r)).fits b.width = true) :
+        IntegerBound b Γ (.filteredFold op d f a) (foldRange op dom.budget (guardedRange op r))
     | ite (condition : FormulaBound b Γ c) (yes : IntegerBound b Γ a x) (no : IntegerBound b Γ d y)
         (fits : (hull x y).fits b.width = true) : IntegerBound b Γ (.ite c a d) (hull x y)
   inductive CollectionsBound (b : Inputs k) : {n : Nat} → Context n → Collections k n → List CollectionEstimate → Prop where
@@ -155,6 +181,7 @@ theorem integer_fits (h : IntegerBound b Γ a r) : r.fits b.width = true := by
   | binary _ _ checked => exact checked.result
   | negate _ fits => exact fits
   | fold _ _ fits => exact fits
+  | filteredFold _ _ _ fits => exact fits
   | ite _ _ _ fits => exact fits
 
 end ClaferCompiler.IR.Behavioral.Expression.Ranges

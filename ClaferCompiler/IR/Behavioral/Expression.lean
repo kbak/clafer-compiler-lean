@@ -35,6 +35,9 @@ mutual
     | negate (a : Integer k n) : Integer k n
     | fold (op : BehavioralArithmetic.Fold) (domains : Collections k n)
         (body : Integer k (n + 1)) : Integer k n
+    | filteredFold (op : BehavioralArithmetic.Fold) (domain : Collection k n)
+        (filter : FormulaF (Atom k) (Collection k) (n + 1))
+        (body : Integer k (n + 1)) : Integer k n
     | ite (condition : FormulaF (Atom k) (Collection k) n)
         (yes no : Integer k n) : Integer k n
   inductive Collections (k : Nat) : Nat → Type where

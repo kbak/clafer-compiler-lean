@@ -31,6 +31,38 @@ theorem observed_formula_defined {U : Type} {A D : Nat → Type}
       Clafer.Behavioral.Trace.ParentPresent,
       Clafer.Behavioral.Trace.Starts, Clafer.Behavioral.Trace.Ends, Clafer.Behavioral.Structural.observed]
 
+private theorem observed_formula_denote_aux {U : Type} {A D : Nat → Type}
+    (m : Clafer.Behavioral.Structural.Core k) (τ : Clafer.Behavioral.Trace (Fin k) U)
+    (O : Clafer.Behavioral.Observation A D U) (a : Clafer.Behavioral.Formula A D n)
+    (s : Bool) (ρ : Clafer.Behavioral.Environment U n) (t : Nat) :
+    a.denote (Clafer.Behavioral.Structural.observed m τ) O s ρ t ↔ a.denote τ O s ρ t := by
+  induction a generalizing s t with
+  | quant q d a ih =>
+    cases q <;> cases s <;>
+      simp_all [Clafer.Behavioral.Formula.denote, Clafer.Behavioral.polarity, observed_formula_raw]
+  | _ =>
+    cases s <;>
+      simp_all [Clafer.Behavioral.Formula.denote, Clafer.Behavioral.polarity,
+        Clafer.Behavioral.Lifetime.next, Clafer.Behavioral.Lifetime.eventually,
+        Clafer.Behavioral.Lifetime.always, Clafer.Behavioral.Lifetime.strongUntil,
+        Clafer.Behavioral.Lifetime.weakUntil, Clafer.Behavioral.Lifetime.previous,
+        Clafer.Behavioral.Lifetime.weakPrevious, Clafer.Behavioral.Lifetime.once,
+        Clafer.Behavioral.Lifetime.historically, Clafer.Behavioral.Lifetime.since,
+        Clafer.Behavioral.Lifetime.triggered, Clafer.Behavioral.Lifetime.Through,
+        Clafer.Behavioral.Trace.ParentPresent, Clafer.Behavioral.Trace.Starts,
+        Clafer.Behavioral.Trace.Ends, Clafer.Behavioral.Structural.observed]
+
+theorem formulaObservation_observed {U : Type} (m : Clafer.Behavioral.Structural.Core k)
+    (τ : Clafer.Behavioral.Trace (Fin k) U) (a : SemanticsBridge.Behavioral.Expression.Meaning U (n + 1))
+    (ρ : Clafer.Behavioral.Environment U n) (t : Nat) (x : U) :
+    Clafer.Behavioral.FilteredAggregate.formulaObservation
+      (Clafer.Behavioral.Structural.observed m τ) SemanticsBridge.Behavioral.Expression.observation a ρ t x =
+    Clafer.Behavioral.FilteredAggregate.formulaObservation
+      τ SemanticsBridge.Behavioral.Expression.observation a ρ t x := by
+  classical
+  unfold Clafer.Behavioral.FilteredAggregate.formulaObservation
+  simp only [observed_formula_defined, observed_formula_raw]
+
 theorem condition_observed {U : Type} (m : Clafer.Behavioral.Structural.Core k)
     (τ : Clafer.Behavioral.Trace (Fin k) U) (a : SemanticsBridge.Behavioral.Expression.Meaning U n)
     (ρ : Clafer.Behavioral.Environment U n) (t : Nat) :
@@ -346,6 +378,18 @@ theorem condition (ha : MeaningTransport h a a') (ρ : Environment (Completion o
 theorem push_singleton (ρ : Environment (Completion o) n) (x : Completion o) :
     (h.environment ρ).push {h.embedding x} = h.environment (ρ.push {x}) := by
   rw [h.environment_push, Set.image_singleton]
+
+theorem formulaObservation {a : SemanticsBridge.Behavioral.Expression.Meaning (Completion o) (n + 1)}
+    {a' : SemanticsBridge.Behavioral.Expression.Meaning U (n + 1)}
+    (ha : MeaningTransport h a a') (ρ : Environment (Completion o) n) (t : Nat) (x : Completion o) :
+    Clafer.Behavioral.FilteredAggregate.formulaObservation τ
+      SemanticsBridge.Behavioral.Expression.observation a' (h.environment ρ) t (h.embedding x) =
+    Clafer.Behavioral.FilteredAggregate.formulaObservation (completeTrace v p l)
+      SemanticsBridge.Behavioral.Expression.observation a ρ t x := by
+  classical
+  unfold Clafer.Behavioral.FilteredAggregate.formulaObservation
+  rw [push_singleton]
+  simp only [ha.defined, ha.raw]
 
 theorem domain_canonical
     {d : SemanticsBridge.Behavioral.Expression.Observed (Completion o) (Set (Completion o)) n}

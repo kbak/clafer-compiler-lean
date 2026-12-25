@@ -226,7 +226,7 @@ def ranges : IO Unit := do
     let formula ← body m
     let bounds : Expression.Ranges.Inputs m.elaborated.declarations.resolved.count :=
       ⟨width, ⟨1, ⟨0, 0⟩, 0⟩, ⟨1, ⟨0, 0⟩, 1⟩,
-        Vector.replicate _ ⟨3, ⟨2, 2⟩, 0⟩, (fun _ => ⟨3, ⟨2, 2⟩, 0⟩), Vector.replicate _ true, fun _ => true⟩
+        Vector.replicate _ ⟨3, ⟨2, 2⟩, 0⟩, (fun _ => ⟨3, ⟨2, 2⟩, 0⟩), Vector.replicate _ true, fun _ => true, fun _ => none⟩
     match Expression.Ranges.analyze bounds 256 formula #v[], expected with
     | .ok _, none => pure ()
     | .error d, some code => unless d.code == code do fail (expression ++ ": " ++ d.code)
@@ -236,7 +236,7 @@ def ranges : IO Unit := do
       | fail "range budget exhaustion silently accepted"
     unless exhausted.code == "behavioral.range-budget" do fail "range budget diagnostic"
   let bad : Expression.Ranges.Inputs 1 :=
-    ⟨4, ⟨1, ⟨0, 0⟩, 0⟩, ⟨1, ⟨0, 0⟩, 1⟩, #v[⟨1, ⟨8, 8⟩, 0⟩], (fun _ => ⟨1, ⟨8, 8⟩, 0⟩), #v[true], fun _ => true⟩
+    ⟨4, ⟨1, ⟨0, 0⟩, 0⟩, ⟨1, ⟨0, 0⟩, 1⟩, #v[⟨1, ⟨8, 8⟩, 0⟩], (fun _ => ⟨1, ⟨8, 8⟩, 0⟩), #v[true], fun _ => true, fun _ => none⟩
   for path in [SetExpr.diff .empty (.extent 0), .inter .empty (.extent 0),
       .diff .empty (.step .parent .this)] do
     let .error d := Expression.Ranges.analyze bad 32
@@ -469,6 +469,102 @@ def emptyNavigationWarnings : IO Unit := do
   unless report.warnings.map (·.operator) == ["=", "!=", "--", "**"] do
     fail "four nonfatal warnings must follow source order"
 
+-- [utest->req~compiler-behavioral-elaboration~1]
+def filteredAggregates : IO Unit := do
+  let vmSource :=
+    "abstract Server\n  ram -> int\n  [sum v : VM where v.host = this | v.ram <= ram]\n" ++
+    "abstract VM\n  ram -> int\n  host -> Server\ns1 : Server\nv1 : VM\n"
+  let m ← load vmSource
+  let vmId ← idOf m "VM"
+  match ← body m with
+  | .not (.atom (.primitive (.less (.coerce _) (.filteredFold .sum (.set (.extent d)) _ (.coerce _))))) =>
+    unless d == vmId do fail "filtered sum domain declaration mismatch"
+  | _ => fail "VM-packing filtered sum did not elaborate to filteredFold"
+  let prodSource :=
+    "abstract Server\n  cap -> int\n  [product v : VM where v.host = this | v.ram <= cap]\n" ++
+    "abstract VM\n  ram -> int\n  host -> Server\ns1 : Server\nv1 : VM\n"
+  let mp ← load prodSource
+  match ← body mp with
+  | .not (.atom (.primitive (.less (.coerce _) (.filteredFold .product (.set (.extent _)) _ (.coerce _))))) => pure ()
+  | _ => fail "filtered product did not elaborate to filteredFold"
+  -- Division by zero in body or filter is retained in IR and caught by conservative range analysis.
+  for source in [
+      "A ?\n[sum v : A where some v | 1 / 0 = 0]\n",
+      "A ?\n[sum v : A where 1 / 0 = 0 | 1 = 0]\n"] do
+    let m ← load source
+    let f ← body m
+    let b : Expression.Ranges.Inputs m.elaborated.declarations.resolved.count := {
+      width := 4, context := ⟨1, ⟨0, 0⟩, 0⟩, root := ⟨1, ⟨0, 0⟩, 1⟩
+      extents := Vector.replicate _ ⟨2, ⟨-2, 2⟩, 0⟩
+      steps := fun _ => ⟨2, ⟨-2, 2⟩, 0⟩ }
+    let .error d := Expression.Ranges.analyze b 128 f #v[]
+      | fail ("range analysis accepted zero divisor in filtered aggregate: " ++ source)
+    unless d.code == "behavioral.possible-zero-divisor" do
+      fail ("unexpected range diagnostic: " ++ d.code)
+  -- Neutral identity `1` for `product` must fit width (rejected at width = 1 where maxInt 1 = 0),
+  -- whereas `sum` with body `0` fits width = 1.
+  let mSum ← load "A ?\n[sum v : A where some v | 0 = 0]\n"
+  let fSum ← body mSum
+  let b1 : Expression.Ranges.Inputs mSum.elaborated.declarations.resolved.count := {
+    width := 1, context := ⟨1, ⟨0, 0⟩, 0⟩, root := ⟨1, ⟨0, 0⟩, 1⟩
+    extents := Vector.replicate _ ⟨1, ⟨0, 0⟩, 0⟩
+    steps := fun _ => ⟨1, ⟨0, 0⟩, 0⟩ }
+  let .ok _ := Expression.Ranges.analyze b1 128 fSum #v[]
+    | fail "filtered sum of 0 should fit 1-bit width"
+  let mProd ← load "A ?\n[product v : A where some v | 0 = 0]\n"
+  let fProd ← body mProd
+  let b1p : Expression.Ranges.Inputs mProd.elaborated.declarations.resolved.count := {
+    width := 1, context := ⟨1, ⟨0, 0⟩, 0⟩, root := ⟨1, ⟨0, 0⟩, 1⟩
+    extents := Vector.replicate _ ⟨1, ⟨0, 0⟩, 0⟩
+    steps := fun _ => ⟨1, ⟨0, 0⟩, 0⟩ }
+  let .error d := Expression.Ranges.analyze b1p 128 fProd #v[]
+    | fail "filtered product identity 1 must be rejected at 1-bit width"
+  unless d.code == "behavioral.integer-range" do
+    fail ("unexpected product width diagnostic: " ++ d.code)
+  for (bad, code) in [
+      ("A ?\n[sum root : A where some root | 1 = 0]\n", "behavioral.reserved-binder"),
+      ("A ?\n[sum v : A where some v | v = 0]\n", "behavioral.expected-integer"),
+      ("A ?\n[sum v : A where 1 | 1 = 0]\n", "behavioral.expected-formula")] do
+    let .error d := parseAndElaborate IR.BehavioralStructural.profile "bad.cfr" bad
+      | fail ("invalid filtered aggregate accepted: " ++ bad)
+    unless d.code == code do
+      fail ("wrong filtered aggregate diagnostic " ++ d.code ++ " for " ++ bad)
+  -- Binder shadowing: outer `v` used in domain `v.b`, inner `v` shadows in filter and body.
+  let mShadow ← load "A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n"
+  match ← body mShadow with
+  | .letSet _ (.quant .all _
+      (.not (.atom (.primitive (.less (.literal 4)
+        (.filteredFold .sum (.set (.step (.child _) (.var 0)))
+          (.atom (.primitive (.less (.literal 0) (.coerce (.set (.step (.deref _) (.var 0)))))))
+          (.coerce (.set (.step (.deref _) (.var 0)))))))))) => pure ()
+  | _ => fail "binder shadowing in filtered aggregate lost inner or outer slot"
+  -- Contextual `where` works simultaneously as declaration name and comprehension binder name.
+  let mWhere ← load "where -> int *\n[sum where : where where where > 0 | where = 0]\n"
+  let whereId ← idOf mWhere "where"
+  match ← body mWhere with
+  | .atom (.primitive (.equal (.integer (.filteredFold .sum (.set (.extent d)) _ _)) (.integer (.literal 0)))) =>
+    unless d == whereId do fail "contextual where declaration mismatch"
+  | _ => fail "contextual where did not elaborate to filteredFold"
+  -- Temporal operator inside `where` is retained and triggers temporal mode.
+  let mTemp ← load "A *\n  flag ?\n  x -> int\n[sum v : A where F some v.flag | v.x = 0]\n"
+  unless mTemp.source.temporal do fail "temporal operator inside where failed to select temporal mode"
+  match ← body mTemp with
+  | .atom (.primitive (.equal (.integer (.filteredFold .sum _ (.eventually _) _)) (.integer (.literal 0)))) => pure ()
+  | _ => fail "temporal operator inside where did not elaborate cleanly"
+  -- Declaration initializer with filtered aggregate elaborates to equalClosed (.integer (.filteredFold ...)).
+  let mInit ← load "A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n"
+  match mInit.elaborated.generated with
+  | [initProp] =>
+    match initProp.body with
+    | .quant .all _ (.atom (.equalClosed _ (.integer (.filteredFold .sum _ _ _)))) => pure ()
+    | _ => fail "filtered aggregate declaration initializer did not produce equalClosed integer filteredFold"
+  | _ => fail "filtered aggregate initializer inventory"
+  -- Parenthesized conditional inside comprehension body elaborates cleanly.
+  let mIte ← load "A *\n  x -> int\n[sum v : A where some v | (if v.x > 0 then v.x else 0) = 0]\n"
+  match ← body mIte with
+  | .atom (.primitive (.equal (.integer (.filteredFold .sum _ _ (.ite _ _ _))) (.integer (.literal 0)))) => pure ()
+  | _ => fail "parenthesized conditional body in filtered aggregate did not elaborate to ite"
+
 def run : IO Unit := do
   captures
   roots
@@ -483,6 +579,7 @@ def run : IO Unit := do
   separateScenarios
   diagnostics
   emptyNavigationWarnings
+  filteredAggregates
   IO.println "behavioral source expressions, captures, arithmetic, surfaces and requests passed"
 
 end ClaferCompiler.Tests.BehavioralElaboration

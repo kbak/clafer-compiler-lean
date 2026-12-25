@@ -548,6 +548,182 @@ class BehavioralSourceComparisonTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError,'native trace decode failed'):
                 self.runtime.decode(work,mutated,name)
 
+    # [utest->req~compiler-behavioral-partial-lowering~1]
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_filtered_comprehension_aggregates(self):
+        vm_ids = [(1, 6, 0), (2, 2, 1), (3, 6, 0), (4, 2, 3),
+                  (5, 7, 0), (6, 4, 5), (7, 5, 5),
+                  (8, 7, 0), (9, 4, 8), (10, 5, 8)]
+        vm_live = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]
+        vm_refs = [[[5, 7, 1], [5, 10, 1]]]
+        vm_supers = {6: 1, 7: 3}
+        vm_sum_source = (
+            'abstract Server\n'
+            '  ram -> int\n'
+            '  [sum v : VM where v.host = this | v.ram <= ram]\n'
+            'abstract VM\n'
+            '  ram -> int\n'
+            '  host -> Server\n'
+            's : Server 2..2\n'
+            'v : VM 2..2\n'
+        )
+        vm_prod_source = vm_sum_source.replace(
+            '[sum v : VM where v.host = this | v.ram <= ram]',
+            '[product v : VM where v.host = this | v.ram = ram]'
+        )
+        rows = [
+            # 1. Encapsulated VM-packing (s1 has v1=2 + v2=3 = 5; s2 has empty set = 0 <= 0)
+            ('vm-packing-sat', 'satisfied',
+             case(vm_sum_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 5, 4: 0, 6: 2, 9: 3}], interval=(0, 5), width=5, supers=vm_supers)),
+            ('vm-packing-unsat', 'violated',
+             case(vm_sum_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 4, 4: 0, 6: 2, 9: 3}], interval=(0, 5), width=5, supers=vm_supers)),
+            # 2. Filtered product: s1 has v1=2 * v2=3 = 6; s2 empty filtered set -> 1
+            ('filtered-product-sat', 'satisfied',
+             case(vm_prod_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 6, 4: 1, 6: 2, 9: 3}], interval=(0, 6), width=7, supers=vm_supers)),
+            ('filtered-product-empty-wrong', 'violated',
+             case(vm_prod_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 6, 4: 0, 6: 2, 9: 3}], interval=(0, 6), width=7, supers=vm_supers)),
+            # 3. Non-strict body definedness: x2 is dead at t=1 (sum v undefined), filtered out by `some v.dref`
+            ('filtered-skip-undefined-body-sum', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where some v.dref | sum v = 2))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-skip-undefined-body-product', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (product v : xs where some v.dref | sum v = 2))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=5)),
+            ('filtered-selected-undefined-body', 'undefined',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where no v.dref | sum v = 0))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            # 4. Empty filtered set with undefined body on filtered-out elements -> sum = 0, product = 1
+            ('filtered-empty-selection-sum', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where some v.dref && no v.dref | sum v = 0))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-empty-selection-product', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (product v : xs where some v.dref && no v.dref | sum v = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=5)),
+            # 5. D3-strict filter definedness: undefined filter invalidates aggregate even with total body `1`
+            ('filtered-undefined-filter', 'undefined',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where sum v = 2 | 1 = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-undefined-filter-assertion', 'satisfied',
+             case('x -> int *\nassert [initially (let xs = x in X (sum v : xs where sum v = 2 | 1 = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4, query=dict(kind='check', assertion=0))),
+            # 6. Declaration initializer with filtered aggregate (equalClosed fast path)
+            ('filtered-initializer-sat', 'satisfied',
+             case('A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3), (5, 3, 0)], [[1, 2, 3, 4, 5]],
+                  values=[{2: 2, 4: -1, 5: 2}], interval=(-3, 3), width=5)),
+            ('filtered-initializer-unsat', 'violated',
+             case('A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3), (5, 3, 0)], [[1, 2, 3, 4, 5]],
+                  values=[{2: 2, 4: -1, 5: 1}], interval=(-3, 3), width=5)),
+            # 7. Two-sided filtered aggregate comparison (decoupled existential witness)
+            ('filtered-two-sided-sat', 'satisfied',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | -w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 2, 4: -3}], interval=(-3, 3), width=5)),
+            ('filtered-two-sided-unsat', 'violated',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | -w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 3, 4: -2}], interval=(-3, 3), width=5)),
+            ('filtered-two-sided-direct-empty-sat', 'satisfied',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 0, 4: 0}], interval=(-3, 3), width=5)),
+            ('filtered-two-sided-direct-unsat', 'violated',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 1, 4: -1}], interval=(-3, 3), width=5)),
+            # 8. Negative product operands (even -> +6, odd -> -2, empty -> 1)
+            ('filtered-product-neg-even-sat', 'satisfied',
+             case('x -> int *\n[product v : x where v < 0 | v = 6]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: -3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-even-unsat', 'violated',
+             case('x -> int *\n[product v : x where v < 0 | v = -6]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: -3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-odd-sat', 'satisfied',
+             case('x -> int *\n[product v : x where v < 0 | v = -2]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: 3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-odd-unsat', 'violated',
+             case('x -> int *\n[product v : x where v < 0 | v = 2]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: 3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-empty-sat', 'satisfied',
+             case('x -> int *\n[product v : x where v < 0 | v = 1]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: 2, 2: 3}], interval=(-3, 3), width=5)),
+            # 9. Binder shadowing: outer `v` in domain `v.b`, inner `v` in filter and body
+            ('filtered-shadowing-sat', 'satisfied',
+             case('A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 2, 1)], [[1, 2, 3]],
+                  values=[{2: 1, 3: 3}], interval=(-2, 3), width=5)),
+            ('filtered-shadowing-skip-sat', 'satisfied',
+             case('A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 2, 1)], [[1, 2, 3]],
+                  values=[{2: 3, 3: -2}], interval=(-2, 3), width=5)),
+            ('filtered-shadowing-unsat', 'violated',
+             case('A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 2, 1)], [[1, 2, 3]],
+                  values=[{2: 2, 3: 3}], interval=(-2, 3), width=5)),
+            # 10. Contextual `where` as both declaration name and comprehension binder
+            ('filtered-contextual-where-sat', 'satisfied',
+             case('where -> int *\n[sum where : where where where > 0 | where = 3]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: 3, 2: -1}], interval=(-2, 3), width=5)),
+            ('filtered-contextual-where-unsat', 'violated',
+             case('where -> int *\n[sum where : where where where > 0 | where = 3]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: 2, 2: -1}], interval=(-2, 3), width=5)),
+            # 11. Temporal operators (`eventually`, `next`, `always`) inside `where`
+            ('filtered-temporal-eventually-sat', 'satisfied',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where F some v.flag | v.x = 2)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-eventually-unsat', 'violated',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where F some v.flag | v.x = 0)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-next-sat', 'satisfied',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where X some v.flag | v.x = 2)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-always-sat', 'satisfied',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where G some v.flag | v.x = 0)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-always-unsat', 'violated',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where G some v.flag | v.x = 2)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+        ]
+        def compare(row):
+            name, expected, candidate = row
+            return name, expected, self.runtime.compare(candidate, self.output / ('filtered-' + name))
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            results = list(pool.map(compare, rows))
+        for name, expected, result in results:
+            with self.subTest(name=name):
+                self.assertEqual(result, dict(status='complete', source=expected,
+                    target='sat' if expected == 'satisfied' else 'bounded_unsat', directions=[]))
+        bs.oracle.write(self.output / 'filtered-aggregate-results.json', results)
+
     # [utest->req~compiler-behavioral-property-commands~1]
     # [utest->req~compiler-full-behavioral-correctness~1]
     def test_batch_assertion_checking(self):

@@ -27,6 +27,12 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
       (lowerStep v b fuel next).integer c (.fold op ds a) = .ok result →
       IntegerObservation s b.width τ e t
         (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers (.fold op ds a) ρ t) result lets)
+    (filteredFold : ∀ op d f a range result,
+      Expression.Ranges.IntegerBound b c.estimates (.filteredFold op d f a) range →
+      LetAnalysis.VarsOkInteger active (fun i => c.varRigid[i]) (.filteredFold op d f a) →
+      (lowerStep v b fuel next).integer c (.filteredFold op d f a) = .ok result →
+      IntegerObservation s b.width τ e t
+        (SemanticsBridge.Behavioral.Expression.integer (Sets.model v) σ completeIntegers (.filteredFold op d f a) ρ t) result lets)
     (bound : Expression.Ranges.IntegerBound b c.estimates a range)
     (vars : LetAnalysis.VarsOkInteger active (fun i => c.varRigid[i]) a)
     (success : (lowerStep v b fuel next).integer c a = .ok result) :
@@ -47,27 +53,51 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
         cases ha : next.collection c a with
         | error err => simp [lowerStep, bind, Except.bind, pure, Except.pure, hr, ha] at success
         | ok value =>
-          have eq : value.bind (IntegerObservation.coercionBody c.lexical.aliases estimate) = result := by
-            unfold IntegerObservation.coercionBody IntegerObservation.coercionGuard IntegerObservation.coercionTerms
-            simp only [List.map_map, Function.comp_def]
-            simpa [lowerStep, IntegerObservation.coercionBody, IntegerObservation.coercionGuard,
-              IntegerObservation.coercionTerms, List.map_map,
-              bind, Except.bind, pure, Except.pure, hr, ha] using success
-          subst result
           have checked := collectionEstimate_certificate hr
           have same := Expression.Ranges.collection_unique body checked
           have sumFits : (IR.BehavioralArithmetic.setSumRange estimate.budget estimate.values).fits b.width = true := same ▸ sumFits
-          apply IntegerObservation.coerce labels
-            (ih.collection hc a value _ checked
-              (vars.step fun _ _ h => h) ha)
-            c.lexical.aliases estimate hm.positive hm.small
-            (fun entry he => (hc.aliases entry he).term) ?_ ?_ ?_ ?_ sumFits
-          · intro S hs x hx
-            obtain ⟨entry, he, rows⟩ := hc.cover x (collection_inside hm hc checked hs hx)
-            exact ⟨entry, he, rows t⟩
-          · intro S hs; exact (Ranges.collection_bound hm.ranges hc.ranges checked hs).card
-          · intro S hs z hz; exact (Ranges.collection_bound hm.ranges hc.ranges checked hs).values _ hz ⟨z, rfl⟩
-          · intro S hs z hz; exact collection_inside hm hc checked hs hz
+          have hcoll := ih.collection hc a value _ checked (vars.step fun _ _ h => h) ha
+          by_cases hsmall : estimate.budget ≤ 1
+          · have eq : integerCoerceSingleton estimate.values value = result := by
+              simpa [lowerStep, bind, Except.bind, pure, Except.pure, hr, ha, hsmall] using success
+            subst result
+            apply IntegerObservation.coerceSingleton labels hcoll estimate.values hm.positive hm.small
+            · intro S hs
+              exact (Ranges.collection_bound hm.ranges hc.ranges checked hs).card.trans hsmall
+            · intro S hs z hz
+              exact (Ranges.collection_bound hm.ranges hc.ranges checked hs).values _ hz ⟨z, rfl⟩
+            · intro S hs z hz
+              exact collection_inside hm hc checked hs hz
+          · let aliases := (integerCandidates estimate.values).map Rel.integer
+            have eq : value.bind (IntegerObservation.coercionBody aliases estimate) = result := by
+              unfold IntegerObservation.coercionBody IntegerObservation.coercionGuard IntegerObservation.coercionTerms
+              simp only [List.map_map, Function.comp_def]
+              simpa [aliases, lowerStep, IntegerObservation.coercionBody, IntegerObservation.coercionGuard,
+                IntegerObservation.coercionTerms, List.map_map,
+                bind, Except.bind, pure, Except.pure, hr, ha, hsmall] using success
+            subst result
+            apply IntegerObservation.coerce labels hcoll aliases estimate hm.positive hm.small ?_ ?_ ?_ ?_ ?_ sumFits
+            · intro entry he
+              obtain ⟨z, _, rfl⟩ := List.mem_map.mp he
+              exact .integer z
+            · intro S hs x hx hdom
+              obtain ⟨z, rfl⟩ := hdom
+              have hzRange : estimate.values.Contains z :=
+                (Ranges.collection_bound hm.ranges hc.ranges checked hs).values _ hx ⟨z, rfl⟩
+              have hzFit : Backend.Alloy.fitsInt b.width z = true :=
+                collection_inside hm hc checked hs hx
+              have hzMem : z ∈ integerCandidates estimate.values := by
+                rcases hzRange with ⟨lo, hi⟩
+                simp only [integerCandidates, List.mem_map, List.mem_range, Int.ofNat_eq_natCast]
+                exact ⟨(z - estimate.values.lower).toNat, by omega, by omega⟩
+              refine ⟨Rel.integer z, List.mem_map.mpr ⟨z, hzMem, rfl⟩, ?_⟩
+              intro row
+              change row ∈ (if Backend.Alloy.fitsInt b.width z then [[Atom.integer z]] else []) ↔ _
+              simp only [hzFit, ↓reduceIte, List.mem_singleton, Set.mem_singleton_iff, exists_eq_left]
+              exact Iff.rfl
+            · intro S hs; exact (Ranges.collection_bound hm.ranges hc.ranges checked hs).card
+            · intro S hs z hz; exact (Ranges.collection_bound hm.ranges hc.ranges checked hs).values _ hz ⟨z, rfl⟩
+            · intro S hs z hz; exact collection_inside hm hc checked hs hz
   | extract a =>
     cases bound with
     | extract body _ =>
@@ -158,6 +188,7 @@ theorem integerStep_of_fold (hm : ModelRows v b s τ σ labels)
           exact interval_fits_value _ fits (SemanticsBridge.BehavioralArithmetic.negate_range
             (Ranges.integer_bound hm.ranges hc.ranges body hz))
   | fold op ds a => exact fold op ds a range result bound vars success
+  | filteredFold op d f a => exact filteredFold op d f a range result bound vars success
   | ite cond a d =>
     cases bound with
     | ite condBound left right _ =>
