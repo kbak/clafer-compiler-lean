@@ -146,7 +146,64 @@ def sourceCases : List Case := [
         (.next (equal (.set (.var 0)) (number 2)))) with integerThis := true },
   { sample "full-expr-let-temporal-optional-empty" true
       (.letSet (.ite (.not .truth) (number 1) (.set .empty))
-        (.next (equal (.set (.var 0)) (.set .empty)))) with integerThis := true }
+        (.next (equal (.set (.var 0)) (.set .empty)))) with integerThis := true },
+  sample "full-expr-filtered-sum-select" true
+    (integerEqual (.filteredFold .sum pair (equal (.set (.var 0)) (number 1))
+      (.extract (.set (.var 0)))) (.literal 1)),
+  sample "full-expr-filtered-sum-all" true
+    (integerEqual (.filteredFold .sum pair .truth (.extract (.set (.var 0)))) (.literal 3)),
+  sample "full-expr-filtered-product-select" true
+    (integerEqual (.filteredFold .product pair (equal (.set (.var 0)) (number 2))
+      (.extract (.set (.var 0)))) (.literal 2)),
+  sample "full-expr-filtered-empty-sum-skips-undefined" true
+    (integerEqual (.filteredFold .sum pair (.not .truth) emptyExtract) (.literal 0)),
+  sample "full-expr-filtered-empty-product-skips-undefined" true
+    (integerEqual (.filteredFold .product pair (.not .truth) emptyExtract) (.literal 1)),
+  sample "full-expr-filtered-mixed-skips-undefined-body" true
+    (integerEqual (.filteredFold .sum pair (equal (.set (.var 0)) (number 1))
+      (.extract (.inter (.set (.var 0)) (number 1)))) (.literal 1)),
+  sample "full-expr-filtered-undefined-filter-domain" false
+    (integerEqual (.filteredFold .sum pair (integerEqual emptyExtract (.literal 0)) (.literal 1))
+      (.literal 0)) .domain,
+  sample "full-expr-filtered-undefined-filter-counterexample" true
+    (integerEqual (.filteredFold .sum pair (integerEqual emptyExtract (.literal 0)) (.literal 1))
+      (.literal 0)) .counterexample,
+  sample "full-expr-filtered-selected-undefined-body-domain" false
+    (integerEqual (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) emptyExtract)
+      (.literal 0)) .domain,
+  sample "full-expr-filtered-two-sided-eq-true" true
+    (integerEqual
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))),
+  sample "full-expr-filtered-two-sided-lt-true" true
+    (.atom (.primitive (.less
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))
+      (.filteredFold .sum pair .truth (.extract (.set (.var 0))))))),
+  sample "full-expr-filtered-two-sided-lt-false" false
+    (.atom (.primitive (.less
+      (.filteredFold .sum pair .truth (.extract (.set (.var 0))))
+      (.filteredFold .sum pair (equal (.set (.var 0)) (number 1)) (.extract (.set (.var 0))))))),
+  sample "full-expr-filtered-two-sided-undef-rhs-domain" false
+    (integerEqual
+      (.filteredFold .sum pair .truth (.extract (.set (.var 0))))
+      (.filteredFold .sum pair (integerEqual emptyExtract (.literal 0)) (.literal 1))) .domain,
+  sample "full-expr-filtered-product-neg-even" true
+    (integerEqual
+      (.filteredFold .product (.union (number (-2)) (number (-1))) .truth (.extract (.set (.var 0))))
+      (.literal 2)),
+  sample "full-expr-filtered-product-neg-odd" true
+    (integerEqual
+      (.filteredFold .product (.union (number (-2)) (number 1))
+        (equal (.set (.var 0)) (number (-2))) (.extract (.set (.var 0))))
+      (.literal (-2))),
+  { sample "full-expr-equalClosed-filtered-sum-true" true
+      (.atom (.equalClosed .this (.integer
+        (.filteredFold .sum pair (equal (.set (.var 0)) (number 2)) (.extract (.set (.var 0)))))))
+    with integerThis := true },
+  { sample "full-expr-equalClosed-filtered-sum-false" false
+      (.atom (.equalClosed .this (.integer
+        (.filteredFold .sum pair .truth (.extract (.set (.var 0)))))))
+    with integerThis := true }
 ]
 
 def cases : Except String (List (String × Bool × Module)) := sourceCases.mapM fun c => do

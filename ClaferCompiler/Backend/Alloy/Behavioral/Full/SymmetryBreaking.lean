@@ -152,8 +152,9 @@ def entrySignatures (e : SymmetryEntry k) : List Alloy.Signature :=
 planned declaration, marking each planned `directPool` abstract so its slot
 subsignatures partition it exactly. Fields and base signature IDs `0..k` are unchanged. -/
 def symmetrySchema (v : Validated k) (table : Vector (List Surface.Modifiers.Modifier) k)
-    (plan : List (SymmetryEntry k)) : Temporal.Schema :=
-  let base := schemaFor v table
+    (plan : List (SymmetryEntry k))
+    (caps : Vector (Option Nat) k := Vector.replicate k none) : Temporal.Schema :=
+  let base := schemaFor v table caps
   let baseSigs := base.declarations.signatures.zipIdx.map fun (sig, i) =>
     if plan.any (fun e => signatureId e.decl == i) then { sig with isAbstract := true }
     else sig
@@ -285,7 +286,7 @@ def compileWithSymmetryBreaking (r : Request k) (b : Bounds) (fuel : Nat) :
     return base
   else
     let raw : Temporal.Module := {
-      schema := symmetrySchema v r.model.modifiers plan
+      schema := symmetrySchema v r.model.modifiers plan (scopeCaps v b)
       facts := base.module.raw.facts ++ symmetryFacts v plan
       command := { base.module.raw.command with scopes := symmetryScopes v b plan } }
     match Temporal.check raw with

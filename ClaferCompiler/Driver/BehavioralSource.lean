@@ -24,6 +24,8 @@ structure Scenario where
 inductive Query where
   | model
   | check (assertion : Nat)
+  | checkAll
+  | checkBatch (assertions : List Nat)
   | run (scenario : Scenario)
 
 -- [impl->req~compiler-past-operators~1]
@@ -65,12 +67,15 @@ def completeScopes (file : String) (v : IR.BehavioralStructural.Validated k)
       message := "each nonprimitive declaration ID requires exactly one scope" }
 
 -- [impl->req~compiler-behavioral-integration~1]
+-- [impl->req~compiler-behavioral-property-commands~1]
 def request (p : Frontend.Behavioral.ParsedModel) (query : Query)
     (profile : String := IR.BehavioralStructural.profile) :
     Except Diagnostic (Full.Request p.elaborated.declarations.resolved.count) := do
   match query with
   | .model => return ⟨p.elaborated.model, .run []⟩
   | .check index => p.elaborated.check index |>.mapError Diagnostic.ofSource
+  | .checkAll => return p.elaborated.checkAll
+  | .checkBatch indices => p.elaborated.checkBatch indices |>.mapError Diagnostic.ofSource
   | .run scenario =>
     let v := p.elaborated.model.structural
     let owner ← match scenario.owner with
@@ -108,7 +113,7 @@ def inspectRequest (r : Full.Request k) (allocation : Nat) : Except Diagnostic B
   let encode := BehavioralSyntax.encode r.model.structural.core.structural allocation
   let constraints ← r.model.constraints.mapM (constraintSyntax encode r.model.structural.core.structural)
   let assertions ← r.model.assertions.mapM (constraintSyntax encode r.model.structural.core.structural)
-  let scenario ← (match r.command with | .run cs => cs | .check _ => []).mapM
+  let scenario ← (match r.command with | .run cs => cs | .check _ | .checkAll _ => []).mapM
     (constraintSyntax encode r.model.structural.core.structural)
   let modifiers ← ((List.finRange k).flatMap fun d =>
     (IR.Behavioral.Modifiers.effective r.model.structural r.model.modifiers d).flatMap
@@ -169,7 +174,8 @@ def compile (file source boundsFile boundsText : String) (query : Query := .mode
       if let .ok _ := Behavioral.Full.validateBounds r.model.structural b then
         let active := r.model.constraints.map (source, ·) ++ (match r.command with
           | .run cs => cs.map ((match query with | .run s => s.text | _ => source), ·)
-          | .check i => [(source, r.model.assertions[i])])
+          | .check i => [(source, r.model.assertions[i])]
+          | .checkAll indices => indices.map fun i => (source, r.model.assertions[i]))
         for (bodySource, c) in active do
           if let .error error := Behavioral.Full.constraint r.model.structural b fuel c then
             throw (bodyDiagnostic bodySource c.source error)
@@ -232,7 +238,9 @@ def Product.json (p : Product) : Json :=
     ("profile", toJson p.profile), ("alloy", toJson p.text),
     ("command", match p.request.command with
       | .run _ => Json.mkObj [("kind", toJson "run")]
-      | .check i => Json.mkObj [("kind", toJson "check"), ("assertion", toJson i.val)]),
+      | .check i => Json.mkObj [("kind", toJson "check"), ("assertion", toJson i.val)]
+      | .checkAll indices => Json.mkObj [("kind", toJson "checkAll"),
+          ("assertions", toJson (indices.map Fin.val))]),
     ("root", toJson (v.core.structural.get v.core.structural.root).id),
     ("resolved", p.inspected),
     ("declarations", toJson ((List.finRange p.parsed.elaborated.declarations.resolved.count).map fun d =>
@@ -270,7 +278,7 @@ def Product.json (p : Product) : Json :=
       ("upper", toJson (Behavioral.Full.integerRange p.bounds).upper)]),
     ("constraints", toJson (p.request.model.constraints.map (constraintJson v.core.structural))),
     ("assertions", toJson (p.request.model.assertions.map (constraintJson v.core.structural))),
-    ("scenario", toJson ((match p.request.command with | .run cs => cs | .check _ => []).map
+    ("scenario", toJson ((match p.request.command with | .run cs => cs | .check _ | .checkAll _ => []).map
       (constraintJson v.core.structural))),
     ("mappings", toJson (p.mappings.map fun m => Json.mkObj [
       ("name", toJson m.name), ("startByte", toJson m.startByte), ("endByte", toJson m.endByte),

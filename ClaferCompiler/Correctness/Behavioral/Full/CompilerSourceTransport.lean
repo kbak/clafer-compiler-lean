@@ -144,6 +144,10 @@ theorem command (r : Request k)
   | check i =>
     simp only [SourceCommand, command]
     exact not_congr (h.constraint valid completed r.model.assertions[i])
+  | checkAll indices =>
+    simp only [SourceCommand, command]
+    exact not_congr (forall_congr' fun i => imp_congr_right fun _ =>
+      h.constraint valid completed r.model.assertions[i])
   | run scenario =>
     simp only [SourceCommand, command]
     exact forall_congr' fun a => imp_congr_right fun _ => h.constraint valid completed a

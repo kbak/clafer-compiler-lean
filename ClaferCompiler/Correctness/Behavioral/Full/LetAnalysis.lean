@@ -58,6 +58,7 @@ def varUsedCollection (under : Bool) (idx : Nat) {n : Nat} (a : Expression.Colle
     (fun {_} _ _ _ ha hb u j => ha u j || hb u j)
     (fun {_} _ ha u j => ha u j)
     (fun {_} _ _ _ hds ha u j => hds u j || ha u (j + 1))
+    (fun {_} _ _ _ _ hd hf ha u j => hd u j || hf u (j + 1) || ha u (j + 1))
     (fun {_} _ _ _ hc ha hb u j => hc u j || ha u j || hb u j)
     (fun {_} _ _ => false)
     (fun {_} _ _ ha hds u j => ha u j || hds u j)
@@ -121,6 +122,7 @@ def varUsedInteger (under : Bool) (idx : Nat) {n : Nat} (a : Expression.Integer 
     (fun {_} _ _ _ ha hb u j => ha u j || hb u j)
     (fun {_} _ ha u j => ha u j)
     (fun {_} _ _ _ hds ha u j => hds u j || ha u (j + 1))
+    (fun {_} _ _ _ _ hd hf ha u j => hd u j || hf u (j + 1) || ha u (j + 1))
     (fun {_} _ _ _ hc ha hb u j => hc u j || ha u j || hb u j)
     (fun {_} _ _ => false)
     (fun {_} _ _ ha hds u j => ha u j || hds u j)
@@ -184,6 +186,7 @@ def varUsedCollections (under : Bool) (idx : Nat) {n : Nat} (a : Expression.Coll
     (fun {_} _ _ _ ha hb u j => ha u j || hb u j)
     (fun {_} _ ha u j => ha u j)
     (fun {_} _ _ _ hds ha u j => hds u j || ha u (j + 1))
+    (fun {_} _ _ _ _ hd hf ha u j => hd u j || hf u (j + 1) || ha u (j + 1))
     (fun {_} _ _ _ hc ha hb u j => hc u j || ha u j || hb u j)
     (fun {_} _ _ => false)
     (fun {_} _ _ ha hds u j => ha u j || hds u j)
@@ -247,6 +250,7 @@ def varUsedPredicate (under : Bool) (idx : Nat) {n : Nat} (a : Expression.Predic
     (fun {_} _ _ _ ha hb u j => ha u j || hb u j)
     (fun {_} _ ha u j => ha u j)
     (fun {_} _ _ _ hds ha u j => hds u j || ha u (j + 1))
+    (fun {_} _ _ _ _ hd hf ha u j => hd u j || hf u (j + 1) || ha u (j + 1))
     (fun {_} _ _ _ hc ha hb u j => hc u j || ha u j || hb u j)
     (fun {_} _ _ => false)
     (fun {_} _ _ ha hds u j => ha u j || hds u j)
@@ -310,6 +314,7 @@ def varUsedAtom (under : Bool) (idx : Nat) {n : Nat} (a : Expression.Atom k n) :
     (fun {_} _ _ _ ha hb u j => ha u j || hb u j)
     (fun {_} _ ha u j => ha u j)
     (fun {_} _ _ _ hds ha u j => hds u j || ha u (j + 1))
+    (fun {_} _ _ _ _ hd hf ha u j => hd u j || hf u (j + 1) || ha u (j + 1))
     (fun {_} _ _ _ hc ha hb u j => hc u j || ha u j || hb u j)
     (fun {_} _ _ => false)
     (fun {_} _ _ ha hds u j => ha u j || hds u j)
@@ -373,6 +378,7 @@ def varUsedFormula (under : Bool) (idx : Nat) {n : Nat} (a : Expression.Formula 
     (fun {_} _ _ _ ha hb u j => ha u j || hb u j)
     (fun {_} _ ha u j => ha u j)
     (fun {_} _ _ _ hds ha u j => hds u j || ha u (j + 1))
+    (fun {_} _ _ _ _ hd hf ha u j => hd u j || hf u (j + 1) || ha u (j + 1))
     (fun {_} _ _ _ hc ha hb u j => hc u j || ha u j || hb u j)
     (fun {_} _ _ => false)
     (fun {_} _ _ ha hds u j => ha u j || hds u j)
@@ -429,7 +435,7 @@ theorem varUsedFormula_mono {n : Nat} {idx : Nat} (a : Expression.Formula k n) :
     (motive_5 := fun _ x => ∀ idx, varUsedAtom true idx x = false → varUsedAtom false idx x = false)
     (motive_6 := fun _ x => ∀ idx, varUsedFormula true idx x = false → varUsedFormula false idx x = false)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a idx
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a idx
   · intro _ s idx _; exact varUsedSet_false idx s
   · intro _ _ _ _; rfl
   · intro _ _ ih idx h; exact ih idx h
@@ -460,6 +466,10 @@ theorem varUsedFormula_mono {n : Nat} {idx : Nat} (a : Expression.Formula k n) :
   · intro _ _ _ _ ihds iha idx h
     rcases Bool.or_eq_false_iff.mp h with ⟨hds, ha⟩
     exact Bool.or_eq_false_iff.mpr ⟨ihds idx hds, iha (idx + 1) ha⟩
+  · intro _ _ _ _ _ ihd ihf iha idx h
+    rcases Bool.or_eq_false_iff.mp h with ⟨hdf, ha⟩
+    rcases Bool.or_eq_false_iff.mp hdf with ⟨hd, hf⟩
+    exact Bool.or_eq_false_iff.mpr ⟨Bool.or_eq_false_iff.mpr ⟨ihd idx hd, ihf (idx + 1) hf⟩, iha (idx + 1) ha⟩
   · intro _ _ _ _ ihc iha ihb idx h
     rcases Bool.or_eq_false_iff.mp h with ⟨hca, hb⟩
     rcases Bool.or_eq_false_iff.mp hca with ⟨hc, ha⟩
@@ -584,6 +594,11 @@ theorem varUsedAt_sound (k : Nat) (d : Nat) :
       | fold _ ds a =>
         rcases Bool.or_eq_false_iff.mp h with ⟨hds, ha⟩
         exact Bool.or_eq_false_iff.mpr ⟨ihCs under idx ds hds, ihI under (idx + 1) a ha⟩
+      | filteredFold _ d f a =>
+        rcases Bool.or_eq_false_iff.mp h with ⟨hdf, ha⟩
+        rcases Bool.or_eq_false_iff.mp hdf with ⟨hd, hf⟩
+        exact Bool.or_eq_false_iff.mpr ⟨Bool.or_eq_false_iff.mpr ⟨ihC under idx d hd, ihF under (idx + 1) f hf⟩,
+          ihI under (idx + 1) a ha⟩
       | ite c a b =>
         rcases Bool.or_eq_false_iff.mp h with ⟨hca, hb⟩
         rcases Bool.or_eq_false_iff.mp hca with ⟨hc, ha⟩

@@ -288,8 +288,9 @@ private theorem eraseDups_length_eq_of_le_one {α : Type*} [BEq α] [LawfulBEq �
 
 private theorem base_sig_parent_lt {v : Validated k}
     {table : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k}
+    {caps : Vector (Option Nat) k}
     {id : Nat} {decl : Backend.Alloy.Signature}
-    (hget : (schemaFor v table).declarations.signatures[id]? = some decl) :
+    (hget : (schemaFor v table caps).declarations.signatures[id]? = some decl) :
     (id = 0 ∧ decl.parent = none ∧ decl.isAbstract = true) ∨
     (1 ≤ id ∧ id < k + 1 ∧ decl.parent = some 0 ∧ decl.isAbstract = false) := by
   cases id with
@@ -355,23 +356,24 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
     (table : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k) (b : Bounds)
     (source : ObservedLasso k o steps)
     (assign : ∀ e : SymmetryEntry k, e ∈ symmetryPlan v table b → EntrySlots source e)
-    (hBaseDecl : (encode source).unfold.Declarations (schemaFor v table)) :
+    (caps : Vector (Option Nat) k := Vector.replicate k none)
+    (hBaseDecl : (encode source).unfold.Declarations (schemaFor v table caps)) :
     let plan := symmetryPlan v table b
     let extra := plan.flatMap (slotsFor plan assign)
-    (attachSymmetrySlots (encode source) extra).unfold.Declarations (symmetrySchema v table plan) := by
+    (attachSymmetrySlots (encode source) extra).unfold.Declarations (symmetrySchema v table plan caps) := by
   intro plan extra
   have hoff : PlanOffsets (k + 1) plan :=
     buildSymmetryPlan_planOffsets v (staticChainTable v table) b (k + 1) (List.finRange k)
-  have hext := extendedSchema_symmetrySchema v table plan
-  have hbaseLen : (schemaFor v table).declarations.signatures.length = k + 1 := by
+  have hext := extendedSchema_symmetrySchema v table plan caps
+  have hbaseLen : (schemaFor v table caps).declarations.signatures.length = k + 1 := by
     simp [schemaFor, schema]
   have hlenS : ∀ e' ∈ plan, (slotsFor plan assign e').length = e'.slotCount :=
     fun _ he' => slotsFor_length assign he'
   have hextraLen : extra.length = totalSlotCount plan :=
     flatMap_length_eq_totalSlotCount (slotsFor plan assign) plan hlenS
-  have hextLen : (symmetrySchema v table plan).declarations.signatures.length =
+  have hextLen : (symmetrySchema v table plan caps).declarations.signatures.length =
       (k + 1) + totalSlotCount plan := by
-    change (List.map _ (schemaFor v table).declarations.signatures.zipIdx ++ plan.flatMap entrySignatures).length = _
+    change (List.map _ (schemaFor v table caps).declarations.signatures.zipIdx ++ plan.flatMap entrySignatures).length = _
     rw [List.length_append, List.length_map, List.length_zipIdx, hbaseLen, entrySignatures_length_total]
   have hbaseStLen : ∀ t, ((encode source).unfold.state t).signatures.length = k + 1 := by
     intro t; simp [encode_unfold, encodeState]
@@ -395,9 +397,9 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
     exact congrArg (· ++ extra) (hbaseStConst t u)
   have hbaseSigsDecl : ∀ t,
       ((attachSymmetrySlots (encode source) extra).unfold.state t).wellFormed
-          (symmetrySchema v table plan).declarations = true ∧
+          (symmetrySchema v table plan caps).declarations = true ∧
       ((attachSymmetrySlots (encode source) extra).unfold.state t).declarations
-          (symmetrySchema v table plan).declarations = true ∧
+          (symmetrySchema v table plan caps).declarations = true ∧
       ∀ xs ∈ ((attachSymmetrySlots (encode source) extra).unfold.state t).signatures,
         ∀ x ∈ xs, x ∈ (attachSymmetrySlots (encode source) extra).unfold.inventory := by
     intro t
@@ -425,15 +427,15 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
         obtain ⟨decl, id⟩ := pair
         have hz := List.mem_zipIdx hpair
         simp only [Nat.zero_add, Nat.sub_zero] at hz
-        have hidLt : id < (symmetrySchema v table plan).declarations.signatures.length := hz.2.1
-        have hdeclGet : (symmetrySchema v table plan).declarations.signatures[id]? = some decl := by
+        have hidLt : id < (symmetrySchema v table plan caps).declarations.signatures.length := hz.2.1
+        have hdeclGet : (symmetrySchema v table plan caps).declarations.signatures[id]? = some decl := by
           rw [List.getElem?_eq_getElem hidLt]; exact congrArg some hz.2.2.symm
         rw [sigDecl_row_iff]
         by_cases hbaseId : id < k + 1
         · -- Base signature `0..k`
-          have hbaseId' : id < (schemaFor v table).declarations.signatures.length := by omega
-          let bDecl := (schemaFor v table).declarations.signatures[id]
-          have hbMem : (bDecl, id) ∈ (schemaFor v table).declarations.signatures.zipIdx :=
+          have hbaseId' : id < (schemaFor v table caps).declarations.signatures.length := by omega
+          let bDecl := (schemaFor v table caps).declarations.signatures[id]
+          have hbMem : (bDecl, id) ∈ (schemaFor v table caps).declarations.signatures.zipIdx :=
             List.mem_of_getElem? (i := id) (by simp [hbaseId', bDecl])
           have hbRow := hsigBaseDecl (bDecl, id) hbMem
           rw [sigDecl_row_iff] at hbRow
@@ -482,7 +484,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                 simp only [Nat.zero_add, Nat.sub_zero] at hcsZ
                 have hcidLt : cid < k + 1 := by
                   by_contra hge
-                  have hgetC : (symmetrySchema v table plan).declarations.signatures[cid]? = some cs := by
+                  have hgetC : (symmetrySchema v table plan caps).declarations.signatures[cid]? = some cs := by
                     rw [List.getElem?_eq_getElem hcsZ.2.1]; exact congrArg some hcsZ.2.2.symm
                   dsimp only [symmetrySchema] at hgetC
                   rw [List.getElem?_append_right (by simp [hbaseLen]; omega)] at hgetC
@@ -492,13 +494,13 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                   simp [signatureId] at hcsPar'
                 have hpB := hext.base_sig_parent cid (by omega)
                 rw [List.getElem?_eq_getElem hcsZ.2.1, ← hcsZ.2.2,
-                  List.getElem?_eq_getElem (by omega : cid < (schemaFor v table).declarations.signatures.length)] at hpB
-                have hcidLtB : cid < (schemaFor v table).declarations.signatures.length := by omega
-                have hparB : ((schemaFor v table).declarations.signatures[cid]).parent = some 0 := by
+                  List.getElem?_eq_getElem (by omega : cid < (schemaFor v table caps).declarations.signatures.length)] at hpB
+                have hcidLtB : cid < (schemaFor v table caps).declarations.signatures.length := by omega
+                have hparB : ((schemaFor v table caps).declarations.signatures[cid]).parent = some 0 := by
                   simpa [hcsPar'] using hpB.symm
-                have hmemB : cid ∈ ((schemaFor v table).declarations.signatures.zipIdx.filter
+                have hmemB : cid ∈ ((schemaFor v table caps).declarations.signatures.zipIdx.filter
                     fun (child, _) => child.parent == some 0).map Prod.snd :=
-                  List.mem_map.mpr ⟨((schemaFor v table).declarations.signatures[cid], cid),
+                  List.mem_map.mpr ⟨((schemaFor v table caps).declarations.signatures[cid], cid),
                     List.mem_filter.mpr ⟨List.mem_of_getElem? (i := cid) (by simp [hbaseLen, hcidLt]),
                       by simp [hparB]⟩, rfl⟩
                 rw [hEmpty] at hmemB
@@ -514,14 +516,14 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                 have hcsZ := List.mem_zipIdx hcsZip
                 simp only [Nat.zero_add, Nat.sub_zero] at hcsZ
                 have hcidLt : cid' < k + 1 := by omega
-                have hcidLtE : cid' < (symmetrySchema v table plan).declarations.signatures.length := by
+                have hcidLtE : cid' < (symmetrySchema v table plan caps).declarations.signatures.length := by
                   have := hext.sigs_le; omega
                 have hpE := hext.base_sig_parent cid' hcsZ.2.1
                 rw [List.getElem?_eq_getElem hcidLtE, List.getElem?_eq_getElem hcsZ.2.1, ← hcsZ.2.2] at hpE
-                have hparE : ((symmetrySchema v table plan).declarations.signatures[cid']).parent = some 0 := by
+                have hparE : ((symmetrySchema v table plan caps).declarations.signatures[cid']).parent = some 0 := by
                   simpa [hcsPar'] using hpE
                 refine List.any_eq_true.mpr ⟨cid', ?_, by rwa [hsigBase t cid' hcidLt]⟩
-                refine List.mem_map.mpr ⟨((symmetrySchema v table plan).declarations.signatures[cid'], cid'),
+                refine List.mem_map.mpr ⟨((symmetrySchema v table plan caps).declarations.signatures[cid'], cid'),
                   List.mem_filter.mpr ⟨List.mem_of_getElem? (i := cid') (by simp [hcidLtE]),
                     by simp [hparE]⟩, rfl⟩
             · -- `id = 1 + d.val` (`directPool d`)
@@ -537,7 +539,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                   simp only [Nat.zero_add, Option.map_some, Option.some.injEq] at hdeclGet
                   split at hdeclGet
                   · assumption
-                  · have : ((schemaFor v table).declarations.signatures[id]).isAbstract = true := by
+                  · have : ((schemaFor v table caps).declarations.signatures[id]).isAbstract = true := by
                       rw [hdeclGet]; exact hAbs
                     rw [hbNotAbs] at this; cases this
                 obtain ⟨e, hePlan, hsigEq⟩ := List.any_eq_true.mp hplanAny
@@ -548,13 +550,13 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                 obtain ⟨r, hr, hmemSlot⟩ := (assign e hePlan).covers_pool atom hatom
                 have hrCount : r < e.slotCount := (assign e hePlan).length_eq ▸ hr
                 obtain ⟨hgeE, hleE⟩ := planOffsets_bounds hoff hePlan
-                have hslotLtE : e.startSig + r < (symmetrySchema v table plan).declarations.signatures.length := by
+                have hslotLtE : e.startSig + r < (symmetrySchema v table plan caps).declarations.signatures.length := by
                   rw [hextLen]; omega
-                have hslotSig : (symmetrySchema v table plan).declarations.signatures[e.startSig + r]? =
+                have hslotSig : (symmetrySchema v table plan caps).declarations.signatures[e.startSig + r]? =
                     some { parent := some (signatureId e.decl), multiplicity := .lone } := by
                   dsimp only [symmetrySchema]
                   rw [List.getElem?_append_right (by simp [hbaseLen]; omega)]
-                  have hmapLen : ((schemaFor v table).declarations.signatures.zipIdx.map fun (sig, i) =>
+                  have hmapLen : ((schemaFor v table caps).declarations.signatures.zipIdx.map fun (sig, i) =>
                       if plan.any (fun e => signatureId e.decl == i) then { sig with isAbstract := true }
                       else sig).length = k + 1 := by simp [hbaseLen]
                   rw [hmapLen, show e.startSig + r - (k + 1) = e.startSig - (k + 1) + r by omega,
@@ -562,7 +564,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                       (fun _ _ => by simp [entrySignatures]) hePlan hrCount,
                     entrySignatures, List.getElem?_replicate]
                   simp [hrCount]
-                have hslotPar : ((symmetrySchema v table plan).declarations.signatures[e.startSig + r]).parent =
+                have hslotPar : ((symmetrySchema v table plan caps).declarations.signatures[e.startSig + r]).parent =
                     some id := by
                   have h := hslotSig
                   rw [List.getElem?_eq_getElem hslotLtE] at h
@@ -570,7 +572,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                   rw [heq, hidEq]
                 refine List.any_eq_true.mpr ⟨e.startSig + r, ?_, ?_⟩
                 · refine List.mem_map.mpr
-                    ⟨((symmetrySchema v table plan).declarations.signatures[e.startSig + r], e.startSig + r),
+                    ⟨((symmetrySchema v table plan caps).declarations.signatures[e.startSig + r], e.startSig + r),
                     List.mem_filter.mpr ⟨List.mem_of_getElem? (i := e.startSig + r) (by simp [hslotLtE]),
                       by simp [hslotPar]⟩, rfl⟩
                 · rw [attachSymmetrySlots_slot_getElem? v table b source assign t hePlan hrCount]
@@ -581,9 +583,9 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
             have hzO := List.mem_zipIdx hother
             simp only [Nat.zero_add, Nat.sub_zero] at hzO
             by_cases hjBase : j < k + 1
-            · have hjBase' : j < (schemaFor v table).declarations.signatures.length := by omega
-              let bOther := (schemaFor v table).declarations.signatures[j]
-              have hbOtherMem : (bOther, j) ∈ (schemaFor v table).declarations.signatures.zipIdx :=
+            · have hjBase' : j < (schemaFor v table caps).declarations.signatures.length := by omega
+              let bOther := (schemaFor v table caps).declarations.signatures[j]
+              have hbOtherMem : (bOther, j) ∈ (schemaFor v table caps).declarations.signatures.zipIdx :=
                 List.mem_of_getElem? (i := j) (by simp [hjBase', bOther])
               have hparOther : other.parent = bOther.parent := by
                 have h := hext.base_sig_parent j hjBase'
@@ -593,7 +595,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
               rw [hparEq, hparOther, hsigBase t j hjBase]
               exact hdisj
             · -- `j ≥ k + 1`: extra sig has `other.parent = some (1 + e'.decl.val) ≠ decl.parent ∈ {none, some 0}`
-              have hotherGet : (symmetrySchema v table plan).declarations.signatures[j]? = some other := by
+              have hotherGet : (symmetrySchema v table plan caps).declarations.signatures[j]? = some other := by
                 rw [List.getElem?_eq_getElem hzO.2.1]; exact congrArg some hzO.2.2.symm
               dsimp only [symmetrySchema] at hotherGet
               rw [List.getElem?_append_right (by simp [hbaseLen]; omega)] at hotherGet
@@ -618,7 +620,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
           have hdeclEq : decl = { parent := some (signatureId e.decl), multiplicity := .lone } := by
             dsimp only [symmetrySchema] at hdeclGet
             rw [List.getElem?_append_right (by simp [hbaseLen]; omega)] at hdeclGet
-            have hmapLen : ((schemaFor v table).declarations.signatures.zipIdx.map fun (sig, i) =>
+            have hmapLen : ((schemaFor v table caps).declarations.signatures.zipIdx.map fun (sig, i) =>
                 if plan.any (fun e => signatureId e.decl == i) then { sig with isAbstract := true }
                 else sig).length = k + 1 := by simp [hbaseLen]
             rw [hmapLen, hgetSig] at hdeclGet
@@ -652,8 +654,8 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
             by_cases hjEq : id = j
             · subst hjEq; simp
             · by_cases hjBase : j < k + 1
-              · have hjBase' : j < (schemaFor v table).declarations.signatures.length := by omega
-                have hparO : other.parent = ((schemaFor v table).declarations.signatures[j]).parent := by
+              · have hjBase' : j < (schemaFor v table caps).declarations.signatures.length := by omega
+                have hparO : other.parent = ((schemaFor v table caps).declarations.signatures[j]).parent := by
                   have h := hext.base_sig_parent j hjBase'
                   rw [List.getElem?_eq_getElem hzO.2.1, ← hzO.2.2, List.getElem?_eq_getElem hjBase'] at h
                   simpa using h
@@ -670,11 +672,11 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
                   planOffsets_lookup (slotsFor plan assign) hoff hlenS hjIdxLt
                 have hjEq' : j = e'.startSig + r' := by omega
                 have hotherEq : other = { parent := some (signatureId e'.decl), multiplicity := .lone } := by
-                  have hgetO : (symmetrySchema v table plan).declarations.signatures[j]? = some other := by
+                  have hgetO : (symmetrySchema v table plan caps).declarations.signatures[j]? = some other := by
                     rw [List.getElem?_eq_getElem hzO.2.1]; exact congrArg some hzO.2.2.symm
                   dsimp only [symmetrySchema] at hgetO
                   rw [List.getElem?_append_right (by simp [hbaseLen]; omega)] at hgetO
-                  have hmapLen : ((schemaFor v table).declarations.signatures.zipIdx.map fun (sig, i) =>
+                  have hmapLen : ((schemaFor v table caps).declarations.signatures.zipIdx.map fun (sig, i) =>
                       if plan.any (fun e => signatureId e.decl == i) then { sig with isAbstract := true }
                       else sig).length = k + 1 := by simp [hbaseLen]
                   rw [hmapLen, hgetSig'] at hgetO
@@ -704,10 +706,10 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
       · -- Fields unchanged
         intro pair hpair
         obtain ⟨fld, id⟩ := pair
-        have hfldBase : (fld, id) ∈ (schemaFor v table).declarations.fields.zipIdx := by
+        have hfldBase : (fld, id) ∈ (schemaFor v table caps).declarations.fields.zipIdx := by
           simpa [symmetrySchema] using hpair
         have hrow := hfldBaseDecl (fld, id) hfldBase
-        have hfldIn : fld ∈ (schemaFor v table).declarations.fields := by
+        have hfldIn : fld ∈ (schemaFor v table caps).declarations.fields := by
           have hm := List.mem_zipIdx hfldBase
           simp only [Nat.zero_add, Nat.sub_zero] at hm
           exact hm.2.2 ▸ List.getElem_mem hm.2.1
@@ -745,7 +747,7 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
     rw [hsigConst t 0]
   · -- Immutable fields
     intro i hi t row
-    have hiBase : (schemaFor v table).mutableFields[i]? = some false := by
+    have hiBase : (schemaFor v table caps).mutableFields[i]? = some false := by
       simpa [symmetrySchema] using hi
     have hrow := hBaseDecl.2.2.2.1 i hiBase t row
     simpa [hstAt t, hstAt 0] using hrow
@@ -755,13 +757,13 @@ theorem attachSymmetrySlots_declarations (v : Validated k)
     rw [hsigConst u 0]
     have hdecl0 := (hbaseSigsDecl 0).2.1
     simp only [Backend.Alloy.Instance.declarations, Bool.and_eq_true, List.all_eq_true] at hdecl0
-    have hiLt : i < (symmetrySchema v table plan).declarations.signatures.length :=
+    have hiLt : i < (symmetrySchema v table plan caps).declarations.signatures.length :=
       (List.getElem?_eq_some_iff.mp ha).1
-    have hjLt : j < (symmetrySchema v table plan).declarations.signatures.length :=
+    have hjLt : j < (symmetrySchema v table plan caps).declarations.signatures.length :=
       (List.getElem?_eq_some_iff.mp hb).1
-    have haEq : (symmetrySchema v table plan).declarations.signatures[i] = a := by
+    have haEq : (symmetrySchema v table plan caps).declarations.signatures[i] = a := by
       simpa [hiLt] using ha
-    have hbEq : (symmetrySchema v table plan).declarations.signatures[j] = b := by
+    have hbEq : (symmetrySchema v table plan caps).declarations.signatures[j] = b := by
       simpa [hjLt] using hb
     have hrow := hdecl0.1 (a, i) (List.mem_of_getElem? (i := i) (by simp [hiLt, haEq]))
     rw [sigDecl_row_iff] at hrow
@@ -833,14 +835,15 @@ theorem attachSymmetrySlots_scalarFields (v : Validated k)
     (table : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k) (b : Bounds)
     (source : ObservedLasso k o steps) (w : Nat) (t : Nat)
     (assign : ∀ e : SymmetryEntry k, e ∈ symmetryPlan v table b → EntrySlots source e)
-    (hBaseScalar : ((encode source).unfold.state t).scalarFields w (schemaFor v table).declarations = true) :
+    (caps : Vector (Option Nat) k := Vector.replicate k none)
+    (hBaseScalar : ((encode source).unfold.state t).scalarFields w (schemaFor v table caps).declarations = true) :
     let plan := symmetryPlan v table b
     let extra := plan.flatMap (slotsFor plan assign)
     ((attachSymmetrySlots (encode source) extra).unfold.state t).scalarFields w
-      (symmetrySchema v table plan).declarations = true := by
+      (symmetrySchema v table plan caps).declarations = true := by
   intro plan extra
-  have hext := extendedSchema_symmetrySchema v table plan
-  have hbaseLen : (schemaFor v table).declarations.signatures.length = k + 1 := by
+  have hext := extendedSchema_symmetrySchema v table plan caps
+  have hbaseLen : (schemaFor v table caps).declarations.signatures.length = k + 1 := by
     simp [schemaFor, schema]
   have hag := attachSymmetrySlots_baseAgrees source extra
   simp only [Backend.Alloy.Instance.scalarFields, List.all_eq_true] at hBaseScalar ⊢
@@ -848,11 +851,11 @@ theorem attachSymmetrySlots_scalarFields (v : Validated k)
   obtain ⟨decl, owner⟩ := pair
   have hz := List.mem_zipIdx hpair
   simp only [Nat.zero_add, Nat.sub_zero] at hz
-  have hget : (symmetrySchema v table plan).declarations.signatures[owner]? = some decl := by
+  have hget : (symmetrySchema v table plan caps).declarations.signatures[owner]? = some decl := by
     rw [List.getElem?_eq_getElem hz.2.1]; exact congrArg some hz.2.2.symm
   by_cases hlt : owner < k + 1
-  · have hlt' : owner < (schemaFor v table).declarations.signatures.length := by omega
-    let bDecl := (schemaFor v table).declarations.signatures[owner]
+  · have hlt' : owner < (schemaFor v table caps).declarations.signatures.length := by omega
+    let bDecl := (schemaFor v table caps).declarations.signatures[owner]
     have hscEq : decl.scalar = bDecl.scalar := by
       have h := hext.base_sig_scalar owner hlt'
       rw [hget, List.getElem?_eq_getElem hlt'] at h
@@ -863,7 +866,7 @@ theorem attachSymmetrySlots_scalarFields (v : Validated k)
     dsimp only at hrow ⊢
     rw [hscEq, hsEq, hvEq]
     exact hrow
-  · have hge : (schemaFor v table).declarations.signatures.length ≤ owner := by rw [hbaseLen]; omega
+  · have hge : (schemaFor v table caps).declarations.signatures.length ≤ owner := by rw [hbaseLen]; omega
     have hscFalse : decl.scalar = false := (hext.extra_sig owner decl hge hget).2
     dsimp only
     rw [hscFalse]
@@ -1810,7 +1813,8 @@ private theorem mech2_exists_perm (v : Validated k)
           simp only [hb] at hup1
           simp only [hup1]
       exact Clafer.Behavioral.SymmetryBreaking.structuralValid_cardHigh_one_distinct_parents
-        valid' hpar hupSem1 ((mech2ObjEmb source' e.decl).trans ⟨Sum.inl, Sum.inl_injective⟩)
+        valid' hpar hupSem1 (Nat.le_refl 1)
+        ((mech2ObjEmb source' e.decl).trans ⟨Sum.inl, Sum.inl_injective⟩)
         (fun idx => beq_iff_eq.mp (List.mem_filter.mp (List.getElem_mem idx.isLt)).2)
         t hi hj hparEq
     exact Clafer.Behavioral.SymmetryBreaking.exists_perm_firstAppearOrdered_lt alive
@@ -2524,6 +2528,22 @@ private theorem symmetryFacts_holds_of_pruned (v : Validated k)
     exact mech2_temporalOrderFacts_holds v table b p shape source' fit' valid' assign heverSeed
       decl startSig c slotCount pruneUnused tieBreak he π hslotsEq hπ f hfe
 
+private theorem formula_holds_of_declarations_eq {s₁ s₂ : Schema}
+    (hdecl : s₁.declarations = s₂.declarations) (w : Nat) (τ : Trace) (env : Environment)
+    (t : Nat) (f : Formula) (lets : LetEnv := []) :
+    f.Holds s₁ w τ env t lets ↔ f.Holds s₂ w τ env t lets := by
+  have huniv : ∀ st : State, State.universe s₁ w st = State.universe s₂ w st := fun st => by
+    simp [State.universe, hdecl]
+  have hrelAlg : relationAlgebra s₁ w τ = relationAlgebra s₂ w τ := by
+    simp [relationAlgebra, huniv]
+  have hrel : ∀ (r : Rel) env' t' lets', r.eval s₁ w τ env' t' lets' = r.eval s₂ w τ env' t' lets' := by
+    intro r env' t' lets'; simp [Rel.eval, hrelAlg]
+  have hint : ∀ (n : Integer) env' t' lets', n.eval s₁ w τ env' t' lets' = n.eval s₂ w τ env' t' lets' := by
+    intro n env' t' lets'; simp [Integer.eval, hrel]
+  have hformAlg : formulaAlgebra s₁ w τ = formulaAlgebra s₂ w τ := by
+    simp [formulaAlgebra, hrel, hint]
+  simp [Formula.Holds, hformAlg]
+
 /-! ## Public completeness theorems -/
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
@@ -2544,7 +2564,8 @@ theorem compiledWithSymmetryBreaking_complete (r : Request k) (b : Bounds) (fuel
         completeIntegers (emb.trans ⟨Sum.inl, Sum.inl_injective⟩) := by
   obtain ⟨base, hbase, hcases⟩ := compileWithSymmetryBreaking_base r b fuel c success
   obtain ⟨out⟩ := compile_output r b fuel base hbase
-  have hbaseSchema : base.module.raw.schema = schemaFor r.model.structural r.model.modifiers := by
+  have hbaseSchema : base.module.raw.schema =
+      schemaFor r.model.structural r.model.modifiers (scopeCaps r.model.structural b) := by
     rw [out.module_eq]; rfl
   have hbaseScopes : base.module.raw.command.scopes = scopes r.model.structural b := by
     rw [out.module_eq]; rfl
@@ -2569,6 +2590,7 @@ theorem compiledWithSymmetryBreaking_complete (r : Request k) (b : Bounds) (fuel
   · let v := r.model.structural
     let table := r.model.modifiers
     let plan := symmetryPlan v table b
+    let caps := scopeCaps v b
     obtain ⟨sourceModel, _⟩ := (sourceResult_iff r completeIntegers _).mp satisfies
     obtain ⟨valid, _, _⟩ := (sourceModel_satisfies r.model completeIntegers _).mp sourceModel
     let keep := symmetryKeep v plan source
@@ -2596,10 +2618,10 @@ theorem compiledWithSymmetryBreaking_complete (r : Request k) (b : Bounds) (fuel
       valid' hmod' heverSeed
     let extra := plan.flatMap (slotsFor plan assign)
     let target := attachSymmetrySlots (encode source') extra
-    have hext := extendedSchema_symmetrySchema v table plan
-    have hbaseLen : (schemaFor v table).declarations.signatures.length = k + 1 := by
+    have hext := extendedSchema_symmetrySchema v table plan caps
+    have hbaseLen : (schemaFor v table caps).declarations.signatures.length = k + 1 := by
       simp [schemaFor, schema]
-    have hag : TraceBaseAgrees (schemaFor v table).declarations.signatures.length
+    have hag : TraceBaseAgrees (schemaFor v table caps).declarations.signatures.length
         (encode source').unfold target.unfold := by
       rw [hbaseLen]; exact attachSymmetrySlots_baseAgrees source' extra
     have hTypedBase := base.module.typed
@@ -2616,31 +2638,34 @@ theorem compiledWithSymmetryBreaking_complete (r : Request k) (b : Bounds) (fuel
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · rw [← hModEq]; exact c.module.typed
       · rw [← hModEq]; exact c.module.bounded
-      · exact attachSymmetrySlots_declarations v table b source' assign (hbaseSchema ▸ hBaseS.2.2.1)
+      · exact attachSymmetrySlots_declarations v table b source' assign caps (hbaseSchema ▸ hBaseS.2.2.1)
       · exact attachSymmetrySlots_inScope v table b source' assign (hbaseScopes ▸ hBaseS.2.2.2.1)
       · intro f hf
         rcases List.mem_append.mp hf with hbaseF | hsymF
-        · have hfTyped : f.wellTyped (schemaFor v table) 0 = true := by
+        · have hfTyped : f.wellTyped (schemaFor v table caps) 0 = true := by
             rw [← hbaseSchema]; exact hTypedBase.1.2 f hbaseF
-          have hiff := formula_holds_defined_iff_of_extended (schemaFor v table)
-            (symmetrySchema v table plan) hext base.module.raw.command.bitwidth
+          have hiff := formula_holds_defined_iff_of_extended (schemaFor v table caps)
+            (symmetrySchema v table plan caps) hext base.module.raw.command.bitwidth
             (encode source').unfold target.unfold hag f 0 0 hfTyped [] 0 [] []
             (fun _ hj => by omega)
           have hbF := hBaseS.2.2.2.2.1 f hbaseF
           rw [hbaseSchema] at hbF
           exact ⟨hiff.2.mpr hbF.1, hiff.1.mpr hbF.2⟩
-        · exact ⟨symmetryFacts_defined v plan _ _ _ f hsymF, hbaseBw ▸ hsymHolds f hsymF⟩
-      · have hbodyTyped : base.module.raw.command.body.wellTyped (schemaFor v table) 0 = true := by
+        · exact ⟨symmetryFacts_defined v plan _ _ _ f hsymF,
+            hbaseBw ▸ (formula_holds_of_declarations_eq
+              (s₁ := symmetrySchema v table plan) (s₂ := symmetrySchema v table plan caps)
+              rfl b.bitwidth target.unfold [] 0 f).mp (hsymHolds f hsymF)⟩
+      · have hbodyTyped : base.module.raw.command.body.wellTyped (schemaFor v table caps) 0 = true := by
           rw [← hbaseSchema]; exact hTypedBase.2
-        have hiff := formula_holds_defined_iff_of_extended (schemaFor v table)
-          (symmetrySchema v table plan) hext base.module.raw.command.bitwidth
+        have hiff := formula_holds_defined_iff_of_extended (schemaFor v table caps)
+          (symmetrySchema v table plan caps) hext base.module.raw.command.bitwidth
           (encode source').unfold target.unfold hag base.module.raw.command.body 0 0 hbodyTyped [] 0 [] []
           (fun _ hj => by omega)
         exact hiff.2.mpr (hbaseSchema ▸ hBaseS.2.2.2.2.2.1)
-      · have hbodyTyped : base.module.raw.command.body.wellTyped (schemaFor v table) 0 = true := by
+      · have hbodyTyped : base.module.raw.command.body.wellTyped (schemaFor v table caps) 0 = true := by
           rw [← hbaseSchema]; exact hTypedBase.2
-        have hiff := formula_holds_defined_iff_of_extended (schemaFor v table)
-          (symmetrySchema v table plan) hext base.module.raw.command.bitwidth
+        have hiff := formula_holds_defined_iff_of_extended (schemaFor v table caps)
+          (symmetrySchema v table plan caps) hext base.module.raw.command.bitwidth
           (encode source').unfold target.unfold hag base.module.raw.command.body 0 0 hbodyTyped [] 0 [] []
           (fun _ hj => by omega)
         cases hkind : base.module.raw.command.kind with
@@ -2654,7 +2679,7 @@ theorem compiledWithSymmetryBreaking_complete (r : Request k) (b : Bounds) (fuel
           exact fun h => hbC (hiff.1.mp h)
       · intro t
         exact attachSymmetrySlots_scalarFields v table b source' base.module.raw.command.bitwidth t
-          assign (hbaseSchema ▸ hBaseS.2.2.2.2.2.2.2 t)
+          assign caps (hbaseSchema ▸ hBaseS.2.2.2.2.2.2.2 t)
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 /-- Bounded completeness of symmetry-broken compilation for an arbitrary source

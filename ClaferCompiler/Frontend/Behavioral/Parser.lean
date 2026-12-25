@@ -24,6 +24,7 @@ def binaryPower : String → Option Nat
 
 def expressionPower : Expr → Nat
   | .quantified .. | .letSet .. | .conditional .. => 1
+  | .filteredAggregate .. => 16
   | .pattern .. => 2
   | .transition .. => 0
   | .unary t _ _ =>
@@ -112,7 +113,8 @@ def expressionStep (pastEnabled : Bool) (previous : Parsers) (minimum : Nat) : P
     else if ["never", "sometime", "lonce", "always"].contains t.text && minimum ≤ 2 then do
       let body ← previous.expression 3
       pattern previous t body none t.span
-    else if t.text == "if" && minimum ≤ 1 then do
+    else if t.text == "if" then do
+      if minimum > 1 then reject t "parser.precedence" "parenthesize the conditional expression"
       let condition ← previous.expression 1
       let _ ← expect "then"
       let yes ← previous.expression 1
@@ -144,13 +146,30 @@ def expressionStep (pastEnabled : Bool) (previous : Parsers) (minimum : Nat) : P
       else do
         let body ← previous.expression 20
         pure (.unary t body (extent t.span body.span))
+    else if ["sum", "product"].contains t.text then do
+      let s ← get
+      let isComprehension := (s.rest.drop 1).head?.any (fun x => x.text == ":")
+      if isComprehension then do
+        if minimum > 16 then reject t "parser.precedence" "parenthesize the filtered aggregate"
+        let binder ← name
+        let _ ← expect ":"
+        let domain ← previous.expression 21
+        let _ ← expect "where"
+        let filter ← previous.expression 1
+        let _ ← expect "|"
+        let body ← previous.expression 16
+        pure (.filteredAggregate t binder domain filter body (extent t.span body.span))
+      else if minimum > 20 then reject t "parser.precedence" "parenthesize the prefix expression"
+      else do
+        let body ← previous.expression 21
+        pure (.unary t body (extent t.span body.span))
     else if let some (power, bodyPower) :=
       if ["initially", "finally"].contains t.text then some (2, 3)
       else if ["X", "next", "F", "eventually", "G", "globally"].contains t.text ||
           (pastEnabled && ["previous", "once", "historically"].contains t.text) then some (10, 10)
       else if t.text == "!" then some (11, 11)
       else if ["max", "min"].contains t.text then some (19, 20)
-      else if ["-", "#", "sum", "product"].contains t.text then some (20, 21)
+      else if ["-", "#"].contains t.text then some (20, 21)
       else none then do
         if minimum > power then reject t "parser.precedence" "parenthesize the prefix expression"
         let body ← previous.expression bodyPower

@@ -70,11 +70,11 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
       let a ← next.set a Γ
       let allowed ← checkObservation (b.stepAllowed s)
       let fits ← checkRange b (b.steps s).values
-      return ⟨b.steps s, .step a.property allowed.property fits.property⟩
+      return ⟨stepEstimate a.val (b.steps s) (b.stepFanout s), .step a.property allowed.property fits.property⟩
     | thisStep s => exact do
       let allowed ← checkObservation (b.stepAllowed s)
       let fits ← checkRange b (b.steps s).values
-      return ⟨b.steps s, .thisStep allowed.property fits.property⟩
+      return ⟨stepEstimate b.context (b.steps s) (b.stepFanout s), .thisStep allowed.property fits.property⟩
   collection := fun a Γ => by
     cases a with
     | set a => exact do
@@ -106,7 +106,7 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
         let a ← next.collection a Γ
         let allowed ← checkObservation (b.stepAllowed s)
         let fits ← checkRange b (b.steps s).values
-        return ⟨b.steps s, .step a.property allowed.property fits.property⟩
+        return ⟨stepEstimate a.val (b.steps s) (b.stepFanout s), .step a.property allowed.property fits.property⟩
     | ofType d a => exact do
         let a ← next.collection a Γ
         return ⟨relaxed a.val, .ofType a.property⟩
@@ -146,6 +146,14 @@ def analyzeStep (b : Inputs k) (next : Pass b) : Pass b where
         let a ← next.integer a (push Γ (singleton (family ds.val)))
         let fits ← checkRange b (foldRange op (family ds.val).budget a.val)
         return ⟨foldRange op (family ds.val).budget a.val, .fold ds.property a.property fits.property⟩
+    | filteredFold op d f a => exact do
+        let d ← next.collection d Γ
+        let elemCtx := push Γ (singleton d.val)
+        let f ← next.formula f elemCtx
+        let a ← next.integer a elemCtx
+        let fits ← checkRange b (foldRange op d.val.budget (guardedRange op a.val))
+        return ⟨foldRange op d.val.budget (guardedRange op a.val),
+          .filteredFold d.property f.property a.property fits.property⟩
     | ite c a d => exact do
         let c ← next.formula c Γ
         let a ← next.integer a Γ

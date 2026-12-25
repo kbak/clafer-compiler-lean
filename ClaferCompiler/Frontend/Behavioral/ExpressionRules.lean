@@ -34,6 +34,13 @@ inductive Elaborates (v : IR.BehavioralStructural.Validated k) (owner : Fin k) :
       (body : Elaborates v owner (Binders.context Γ names type) none f b) (boolean : Boolean b p) :
       Elaborates v owner Γ cursor (.quantified op disjoint names e f span)
         (.formula (Expression.binders q names.length disjoint.isSome d p))
+  | filteredAggregate (spelling : op.text = "sum" ∨ op.text = "product")
+      (legal : Resolution.reserved binder.text = false)
+      (domain : Elaborates v owner Γ cursor d a) (heads : Heads a type dom)
+      (filter : Elaborates v owner (push Γ binder type) none f b) (boolean : Boolean b p)
+      (body : Elaborates v owner (push Γ binder type) none e c) (integer : ValueRules.Integer v c term) :
+      Elaborates v owner Γ cursor (.filteredAggregate op binder d f e span)
+        (.integer (.filteredFold (if op.text == "sum" then .sum else .product) dom p term))
   | letSet (legal : Resolution.reserved binder.text = false)
       (domain : Elaborates v owner Γ cursor value a) (heads : Heads a type d)
       (body : Elaborates v owner (push Γ binder type) none e b) (boolean : Boolean b p) :

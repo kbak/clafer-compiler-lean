@@ -167,6 +167,17 @@ mutual
         change integer (M).toEffectiveCore ST R body ((h.environment ρ).push {h.embedding ix.2}) t = _
         rw [MeaningTransport.push_singleton]
         exact integer_image h body _ t
+    | filteredFold op d f body =>
+      rw [integer_filteredFold_eq_guarded, integer_filteredFold_eq_guarded, collection_image h d]
+      cases collection (M).toEffectiveCore CT completeIntegers d ρ t with
+      | none => rfl
+      | some S =>
+        simp only [Option.map_some, Option.bind_some]
+        apply fold_image h.embedding
+        intro x _
+        rw [formulaObservation_observed, formulaObservation_observed,
+          (formula_transport h f).formulaObservation ρ t x, MeaningTransport.push_singleton,
+          integer_image h body _ t]
     | ite c a b =>
       rw [integer_ite, integer_ite, condition_observed, condition_observed,
         (formula_transport h c).condition, integer_image h a, integer_image h b]

@@ -13,6 +13,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts/comparison'))
 import behavioral_source as bs
+from behavioral_observation import Undefined
 from behavioral_source_cases import absence_cases, case, features, patterns
 from behavioral_initializer_cases import clock_cases, initializers
 from behavioral_past_cases import past_cases
@@ -546,3 +547,339 @@ class BehavioralSourceComparisonTests(unittest.TestCase):
             mutated=copy.deepcopy(trace);change(mutated)
             with self.subTest(name=name), self.assertRaisesRegex(ValueError,'native trace decode failed'):
                 self.runtime.decode(work,mutated,name)
+
+    # [utest->req~compiler-behavioral-partial-lowering~1]
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_filtered_comprehension_aggregates(self):
+        vm_ids = [(1, 6, 0), (2, 2, 1), (3, 6, 0), (4, 2, 3),
+                  (5, 7, 0), (6, 4, 5), (7, 5, 5),
+                  (8, 7, 0), (9, 4, 8), (10, 5, 8)]
+        vm_live = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]
+        vm_refs = [[[5, 7, 1], [5, 10, 1]]]
+        vm_supers = {6: 1, 7: 3}
+        vm_sum_source = (
+            'abstract Server\n'
+            '  ram -> int\n'
+            '  [sum v : VM where v.host = this | v.ram <= ram]\n'
+            'abstract VM\n'
+            '  ram -> int\n'
+            '  host -> Server\n'
+            's : Server 2..2\n'
+            'v : VM 2..2\n'
+        )
+        vm_prod_source = vm_sum_source.replace(
+            '[sum v : VM where v.host = this | v.ram <= ram]',
+            '[product v : VM where v.host = this | v.ram = ram]'
+        )
+        rows = [
+            # 1. Encapsulated VM-packing (s1 has v1=2 + v2=3 = 5; s2 has empty set = 0 <= 0)
+            ('vm-packing-sat', 'satisfied',
+             case(vm_sum_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 5, 4: 0, 6: 2, 9: 3}], interval=(0, 5), width=5, supers=vm_supers)),
+            ('vm-packing-unsat', 'violated',
+             case(vm_sum_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 4, 4: 0, 6: 2, 9: 3}], interval=(0, 5), width=5, supers=vm_supers)),
+            # 2. Filtered product: s1 has v1=2 * v2=3 = 6; s2 empty filtered set -> 1
+            ('filtered-product-sat', 'satisfied',
+             case(vm_prod_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 6, 4: 1, 6: 2, 9: 3}], interval=(0, 6), width=7, supers=vm_supers)),
+            ('filtered-product-empty-wrong', 'violated',
+             case(vm_prod_source, 8, vm_ids, vm_live, refs=vm_refs,
+                  values=[{2: 6, 4: 0, 6: 2, 9: 3}], interval=(0, 6), width=7, supers=vm_supers)),
+            # 3. Non-strict body definedness: x2 is dead at t=1 (sum v undefined), filtered out by `some v.dref`
+            ('filtered-skip-undefined-body-sum', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where some v.dref | sum v = 2))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-skip-undefined-body-product', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (product v : xs where some v.dref | sum v = 2))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=5)),
+            ('filtered-selected-undefined-body', 'undefined',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where no v.dref | sum v = 0))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            # 4. Empty filtered set with undefined body on filtered-out elements -> sum = 0, product = 1
+            ('filtered-empty-selection-sum', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where some v.dref && no v.dref | sum v = 0))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-empty-selection-product', 'satisfied',
+             case('x -> int *\n[initially (let xs = x in X (product v : xs where some v.dref && no v.dref | sum v = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=5)),
+            # 5. D3-strict filter definedness: undefined filter invalidates aggregate even with total body `1`
+            ('filtered-undefined-filter', 'undefined',
+             case('x -> int *\n[initially (let xs = x in X (sum v : xs where sum v = 2 | 1 = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4)),
+            ('filtered-undefined-filter-assertion', 'satisfied',
+             case('x -> int *\nassert [initially (let xs = x in X (sum v : xs where sum v = 2 | 1 = 1))]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2], [1]], values=[{1: 2, 2: 3}, {1: 2, 2: 0}],
+                  interval=(0, 3), width=4, query=dict(kind='check', assertion=0))),
+            # 6. Declaration initializer with filtered aggregate (equalClosed fast path)
+            ('filtered-initializer-sat', 'satisfied',
+             case('A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3), (5, 3, 0)], [[1, 2, 3, 4, 5]],
+                  values=[{2: 2, 4: -1, 5: 2}], interval=(-3, 3), width=5)),
+            ('filtered-initializer-unsat', 'violated',
+             case('A *\n  x -> int\ntotal -> int = sum v : A where v.x > 0 | v.x\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3), (5, 3, 0)], [[1, 2, 3, 4, 5]],
+                  values=[{2: 2, 4: -1, 5: 1}], interval=(-3, 3), width=5)),
+            # 7. Two-sided filtered aggregate comparison (decoupled existential witness)
+            ('filtered-two-sided-sat', 'satisfied',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | -w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 2, 4: -3}], interval=(-3, 3), width=5)),
+            ('filtered-two-sided-unsat', 'violated',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | -w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 3, 4: -2}], interval=(-3, 3), width=5)),
+            ('filtered-two-sided-direct-empty-sat', 'satisfied',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 0, 4: 0}], interval=(-3, 3), width=5)),
+            ('filtered-two-sided-direct-unsat', 'violated',
+             case('A *\n  x -> int\n[sum v : A where v.x > 0 | v.x <= sum w : A where w.x < 0 | w.x]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 1, 0), (4, 2, 3)], [[1, 2, 3, 4]],
+                  values=[{2: 1, 4: -1}], interval=(-3, 3), width=5)),
+            # 8. Negative product operands (even -> +6, odd -> -2, empty -> 1)
+            ('filtered-product-neg-even-sat', 'satisfied',
+             case('x -> int *\n[product v : x where v < 0 | v = 6]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: -3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-even-unsat', 'violated',
+             case('x -> int *\n[product v : x where v < 0 | v = -6]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: -3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-odd-sat', 'satisfied',
+             case('x -> int *\n[product v : x where v < 0 | v = -2]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: 3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-odd-unsat', 'violated',
+             case('x -> int *\n[product v : x where v < 0 | v = 2]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: -2, 2: 3}], interval=(-3, 3), width=5)),
+            ('filtered-product-neg-empty-sat', 'satisfied',
+             case('x -> int *\n[product v : x where v < 0 | v = 1]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: 2, 2: 3}], interval=(-3, 3), width=5)),
+            # 9. Binder shadowing: outer `v` in domain `v.b`, inner `v` in filter and body
+            ('filtered-shadowing-sat', 'satisfied',
+             case('A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 2, 1)], [[1, 2, 3]],
+                  values=[{2: 1, 3: 3}], interval=(-2, 3), width=5)),
+            ('filtered-shadowing-skip-sat', 'satisfied',
+             case('A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 2, 1)], [[1, 2, 3]],
+                  values=[{2: 3, 3: -2}], interval=(-2, 3), width=5)),
+            ('filtered-shadowing-unsat', 'violated',
+             case('A *\n  b -> int *\n[all v : A | sum v : v.b where v > 0 | v <= 4]\n',
+                  3, [(1, 1, 0), (2, 2, 1), (3, 2, 1)], [[1, 2, 3]],
+                  values=[{2: 2, 3: 3}], interval=(-2, 3), width=5)),
+            # 10. Contextual `where` as both declaration name and comprehension binder
+            ('filtered-contextual-where-sat', 'satisfied',
+             case('where -> int *\n[sum where : where where where > 0 | where = 3]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: 3, 2: -1}], interval=(-2, 3), width=5)),
+            ('filtered-contextual-where-unsat', 'violated',
+             case('where -> int *\n[sum where : where where where > 0 | where = 3]\n',
+                  2, [(1, 1, 0), (2, 1, 0)], [[1, 2]],
+                  values=[{1: 2, 2: -1}], interval=(-2, 3), width=5)),
+            # 11. Temporal operators (`eventually`, `next`, `always`) inside `where`
+            ('filtered-temporal-eventually-sat', 'satisfied',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where F some v.flag | v.x = 2)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-eventually-unsat', 'violated',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where F some v.flag | v.x = 0)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-next-sat', 'satisfied',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where X some v.flag | v.x = 2)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-always-sat', 'satisfied',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where G some v.flag | v.x = 0)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+            ('filtered-temporal-always-unsat', 'violated',
+             case('A *\n  flag ?\n  x -> int\n[initially (sum v : A where G some v.flag | v.x = 2)]\n',
+                  4, [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 1, 0), (5, 3, 4)],
+                  [[1, 3, 4, 5], [1, 2, 3, 4, 5]],
+                  values=[{3: 2, 5: 3}, {3: 2, 5: 3}], interval=(0, 3), width=5)),
+        ]
+        def compare(row):
+            name, expected, candidate = row
+            return name, expected, self.runtime.compare(candidate, self.output / ('filtered-' + name))
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            results = list(pool.map(compare, rows))
+        for name, expected, result in results:
+            with self.subTest(name=name):
+                self.assertEqual(result, dict(status='complete', source=expected,
+                    target='sat' if expected == 'satisfied' else 'bounded_unsat', directions=[]))
+        bs.oracle.write(self.output / 'filtered-aggregate-results.json', results)
+
+    # [utest->req~compiler-behavioral-property-commands~1]
+    # [utest->req~compiler-full-behavioral-correctness~1]
+    def test_batch_assertion_checking(self):
+        def unfixed_solve(name, source, decl_count, *, objects=5, width=4, interval=(0, 1), steps=1,
+                          decl_sizes=None, profile='behavioral-0.5.8/v2', batch_override=None):
+            directory = self.output / ('batch-' + name)
+            directory.mkdir()
+            sizes = decl_sizes if decl_sizes is not None else [1 if i == 0 else objects for i in range(decl_count)]
+            b = dict(version='clafer-behavioral-bounds/2', profile=profile,
+                     objects=objects, bitwidth=width, minSteps=steps, maxSteps=steps,
+                     declarations=[dict(id=i, size=sizes[i], exact=False)
+                                   for i in range(decl_count)],
+                     integers=dict(lower=interval[0], upper=interval[1]))
+            p = self.runtime.compile(directory, dict(source=source, bounds=b, query=dict(kind='checkAll')))
+            alloy_text = p['alloy']
+            if batch_override is not None:
+                core_file = directory / 'core.json'
+                bs.tc.run([self.runtime.compiler, 'compile-behavioral-source', directory / 'input.cfr',
+                           '--bounds', directory / 'bounds.json', '--check-all',
+                           '--format', 'core-json', '--output', core_file], directory, 'export-core')
+                core = bs.temporal.read(core_file)
+                core['command'] = dict(kind='checkAll', assertions=list(batch_override))
+                bs.oracle.write(core_file, core)
+                bs.tc.run([self.runtime.compiler, 'compile-behavioral-explicit', core_file,
+                           '--bounds', directory / 'bounds.json', '--format', 'alloy',
+                           '--output', directory / 'batch.als'], directory, 'compile-batch')
+                alloy_text = (directory / 'batch.als').read_text()
+                p = copy.deepcopy(p)
+                p['command'] = dict(kind='checkAll', assertions=list(batch_override))
+            solve_dir = directory / 'solver'
+            solve_dir.mkdir()
+            (solve_dir / 'model.als').write_text(alloy_text)
+            request = dict(command_index=0, overall=1, bitwidth=p['bitwidth'],
+                           min_steps=p['minSteps'], max_steps=p['maxSteps'],
+                           identities={sig: dict(count=s['count'], exact=s['exact'])
+                                       for sig, s in p['scopes'].items()})
+            answer = bs.temporal.solve(self.runtime.runtime, self.runtime.api, solve_dir, request,
+                                       timeout=120, heap_mb=512, integer_fields=[bs.SCALAR])
+            bs.oracle.write(solve_dir / 'result.json', answer)
+            self.assertEqual(answer['status'], 'ok', answer)
+            self.assertTrue(answer['original_command']['check'])
+            return directory, p, answer
+
+        # 1. Multi-assertion (root + nested) where all assertions hold -> Alloy UNSAT.
+        _, p_hold, ans_hold = unfixed_solve(
+            'all-hold', 'P 2..2\n  A\n  assert [some A]\nassert [some P]\n', 3)
+        self.assertEqual(p_hold['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertEqual(ans_hold['outcome'], 'bounded_unsat', ans_hold)
+
+        # 2. Multi-assertion (root + nested) where assertion 0 holds and nested assertion 1 fails
+        #    -> Alloy SAT, decoding to a valid source counterexample of assertion 1.
+        dir_fail, p_fail, ans_fail = unfixed_solve(
+            'nested-fails', 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n', 3)
+        self.assertEqual([a['owner'] for a in p_fail['resolved']['assertions']], [0, 1])
+        self.assertEqual(ans_fail['outcome'], 'sat', ans_fail)
+        decoded_fail = self.runtime.decode(dir_fail, ans_fail['trace'], 'witness')
+        obs_fail = bs.Observation(p_fail, decoded_fail)
+        self.assertEqual(obs_fail.check(), dict(status='satisfied', structural=True))
+        self.assertEqual([obs_fail.attached(a) for a in p_fail['resolved']['assertions']],
+                         [True, False])
+
+        # 2b. Assertion 0 (root) fails while assertion 1 (nested) holds non-vacuously
+        #     -> Alloy SAT, decoding to a valid source counterexample of assertion 0.
+        dir_first_fail, p_first_fail, ans_first_fail = unfixed_solve(
+            'first-fails-second-holds',
+            'P\n  A\n  assert [some A]\nB ?\nassert [some B]\n', 4)
+        self.assertEqual([a['owner'] for a in p_first_fail['resolved']['assertions']], [0, 1])
+        self.assertEqual(ans_first_fail['outcome'], 'sat', ans_first_fail)
+        decoded_first = self.runtime.decode(dir_first_fail, ans_first_fail['trace'], 'witness')
+        obs_first = bs.Observation(p_first_fail, decoded_first)
+        self.assertEqual(obs_first.check(), dict(status='satisfied', structural=True))
+        self.assertEqual([obs_first.attached(a) for a in p_first_fail['resolved']['assertions']],
+                         [False, True])
+
+        # 2c. Strict subset isolation: assertions [0] (holds) -> bounded_unsat vs
+        #     [0, 1] (adds failing assertion 1) -> sat, with Observation agreeing on both.
+        subset_source = 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n'
+        _, p_sub0, ans_sub0 = unfixed_solve(
+            'subset-0-holds', subset_source, 3,
+            profile='behavioral-rich-core/1', batch_override=[0])
+        self.assertEqual([a['owner'] for a in p_sub0['resolved']['assertions']], [0, 1])
+        self.assertEqual(p_sub0['command'], {'kind': 'checkAll', 'assertions': [0]})
+        self.assertEqual(ans_sub0['outcome'], 'bounded_unsat', ans_sub0)
+
+        dir_sub01, p_sub01, ans_sub01 = unfixed_solve(
+            'subset-01-fails', subset_source, 3,
+            profile='behavioral-rich-core/1', batch_override=[0, 1])
+        self.assertEqual(p_sub01['command'], {'kind': 'checkAll', 'assertions': [0, 1]})
+        self.assertEqual(ans_sub01['outcome'], 'sat', ans_sub01)
+        decoded_sub01 = self.runtime.decode(dir_sub01, ans_sub01['trace'], 'witness')
+        obs_sub01 = bs.Observation(p_sub01, decoded_sub01)
+        self.assertEqual(obs_sub01.check(), dict(status='satisfied', structural=True))
+        self.assertEqual([obs_sub01.attached(a) for a in p_sub01['resolved']['assertions']],
+                         [True, False])
+        self.assertEqual(bs.Observation(p_sub0, decoded_sub01).check(),
+                         dict(status='violated', structural=True))
+
+        # 3. Strict definedness (D3) failure in a multi-assertion batch -> Alloy SAT,
+        #    decoding to a valid source trace where the nested assertion is Undefined
+        #    even though its disjunct (`some P`) is unconditionally true.
+        dir_undef, p_undef, ans_undef = unfixed_solve(
+            'strict-definedness-fails',
+            'P\n  v -> int ?\n  assert [initially (all x : v | X (sum x = 0 || some P))]\nassert [some P]\n',
+            3, objects=3, width=3, interval=(0, 0), steps=2, decl_sizes=[1, 1, 1])
+        self.assertEqual(ans_undef['outcome'], 'sat', ans_undef)
+        decoded_undef = self.runtime.decode(dir_undef, ans_undef['trace'], 'witness')
+        obs_undef = bs.Observation(p_undef, decoded_undef)
+        self.assertEqual(obs_undef.check(), dict(status='satisfied', structural=True))
+        saw_true, saw_undef = False, False
+        for a in p_undef['resolved']['assertions']:
+            try:
+                if obs_undef.attached(a):
+                    saw_true = True
+            except Undefined:
+                saw_undef = True
+        self.assertTrue(saw_true and saw_undef, (saw_true, saw_undef))
+
+        # Mandatory control: with v always present, the exact same assertions hold (UNSAT).
+        _, _, ans_def = unfixed_solve(
+            'strict-definedness-holds',
+            'P\n  v -> int\n  assert [initially (all x : v | X (sum x = 0 || some P))]\nassert [some P]\n',
+            3, objects=3, width=3, interval=(0, 0), steps=2, decl_sizes=[1, 1, 1])
+        self.assertEqual(ans_def['outcome'], 'bounded_unsat', ans_def)
+
+        # 4. Empty batch [] vacuously holds (check true -> UNSAT), both from a
+        #    zero-assertion model and from an explicit empty batch on a failing model,
+        #    and Observation.check() confirms status == 'violated' (no counterexample).
+        _, p_empty, ans_empty = unfixed_solve('empty-zero-assertions', 'P\n  A ?\n', 3, objects=3)
+        self.assertEqual(p_empty['command'], {'kind': 'checkAll', 'assertions': []})
+        self.assertEqual(ans_empty['outcome'], 'bounded_unsat', ans_empty)
+        empty_case = case('P\n  A ?\n', 3, [(1, 1, 0)], [[1]], query=dict(kind='checkAll'))
+        self.assertEqual(bs.Observation(p_empty, empty_case['candidate']).check(),
+                         dict(status='violated', structural=True))
+        empty_exact = self.runtime.compare(empty_case, self.output / 'batch-exact-empty')
+        self.assertEqual(empty_exact,
+                         dict(status='complete', source='violated', target='bounded_unsat', directions=[]))
+
+        _, p_empty_core, ans_empty_core = unfixed_solve(
+            'empty-explicit-batch', 'P\n  A ?\n  assert [some A]\n', 3, objects=3,
+            profile='behavioral-rich-core/1', batch_override=[])
+        self.assertEqual(p_empty_core['command'], {'kind': 'checkAll', 'assertions': []})
+        self.assertEqual(ans_empty_core['outcome'], 'bounded_unsat', ans_empty_core)
+        empty_core_cand = case('P\n  A ?\n  assert [some A]\n', 3, [(1, 1, 0)], [[1]])['candidate']
+        obs_empty_core = bs.Observation(p_empty_core, empty_core_cand)
+        self.assertFalse(obs_empty_core.attached(p_empty_core['resolved']['assertions'][0]))
+        self.assertEqual(obs_empty_core.check(), dict(status='violated', structural=True))
+
+        # 5. Exact candidate comparison & replay for checkAll (counterexample vs passing trace).
+        source = 'P 2..2\n  A ?\n  assert [some A]\nassert [some P]\n'
+        ce_case = case(source, 3, [(1, 1, 0), (2, 1, 0), (3, 2, 1)], [[1, 2, 3]],
+                       query=dict(kind='checkAll'))
+        ce_out = self.output / 'batch-exact-counterexample'
+        ce_res = self.runtime.compare(ce_case, ce_out)
+        self.assertEqual(ce_res, dict(status='complete', source='satisfied', target='sat', directions=[]))
+        self.assertEqual(bs.replay(self.runtime, ce_out, self.output / 'batch-exact-counterexample-replay'), ce_res)
+        ok_case = case(source, 3, [(1, 1, 0), (2, 1, 0), (3, 2, 1), (4, 2, 2)], [[1, 2, 3, 4]],
+                       query=dict(kind='checkAll'))
+        ok_res = self.runtime.compare(ok_case, self.output / 'batch-exact-holds')
+        self.assertEqual(ok_res, dict(status='complete', source='violated', target='bounded_unsat', directions=[]))

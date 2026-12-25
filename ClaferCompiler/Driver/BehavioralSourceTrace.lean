@@ -15,12 +15,13 @@ def decodeWithSymmetryBreaking (v : IR.BehavioralStructural.Validated k) (file t
     (modifiers : Vector (List IR.Behavioral.Surface.Modifiers.Modifier) k := Vector.replicate k []) :
     Except Diagnostic (Σ o steps, Behavioral.Full.ObservedLasso k o steps) := do
   let n ← parse file text
+  let caps := Behavioral.Full.scopeCaps v b
   let plan := Behavioral.Full.symmetryPlan v modifiers b
   let t ←
     if plan.isEmpty then
-      BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers) n
+      BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers caps) n
     else
-      let raw ← BehavioralTrace.targetSchema (Behavioral.Full.symmetrySchema v modifiers plan) n
+      let raw ← BehavioralTrace.targetSchema (Behavioral.Full.symmetrySchema v modifiers plan caps) n
       pure (Behavioral.Full.eraseSymmetrySlots k raw)
   Behavioral.Full.decode v t |>.mapError fun _ =>
     BehavioralTrace.badTrace n "malformed scalar trace or changing static identities"
@@ -39,7 +40,10 @@ def decode (v : IR.BehavioralStructural.Validated k) (file text : String)
       throw (BehavioralTrace.badTrace n "symmetry-breaking trace decoding requires bounds")
   else
     let n ← parse file text
-    let t ← BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers) n
+    let caps := match bounds with
+      | some b => Behavioral.Full.scopeCaps v b
+      | none => Vector.replicate k none
+    let t ← BehavioralTrace.targetSchema (Behavioral.Full.schemaFor v modifiers caps) n
     Behavioral.Full.decode v t |>.mapError fun _ =>
       BehavioralTrace.badTrace n "malformed scalar trace or changing static identities"
 

@@ -214,9 +214,13 @@ theorem lowerStep_collection (hm : ModelRows v b s τ σ labels)
     cases bound with
     | ofType body =>
       cases ha : next.collection c a with
-      | error err => simp [lowerStep, bind, Except.bind, pure, Except.pure, ha] at success
+      | error err =>
+        change ((next.collection c a).map fun value => value.map fun x => .inter x (pool v d)) = .ok result at success
+        simp [Except.map, ha] at success
       | ok value =>
-        have eq : value.map (fun x => .inter x (pool v d)) = result := by simpa [lowerStep, bind, Except.bind, pure, Except.pure, ha] using success
+        have eq : value.map (fun x => .inter x (pool v d)) = result := by
+          change ((next.collection c a).map fun value => value.map fun x => .inter x (pool v d)) = .ok result at success
+          simpa [Except.map, ha] using success
         subst result
         apply CollectionObservation.map
           (ih.collection hc a value _ body
@@ -231,22 +235,18 @@ theorem lowerStep_collection (hm : ModelRows v b s τ σ labels)
   | ite cond a d =>
     cases bound with
     | ite condBound left right =>
-      change (do
-        let cv ← next.formula c cond
-        let av ← next.collection c a
-        let dv ← next.collection c d
-        pure (Value.conditional cv av dv)) = .ok result at success
+      dsimp only [lowerStep] at success
       cases hcnd : next.formula c cond with
-      | error err => rw [hcnd] at success; contradiction
+      | error err => simp [hcnd, bind, Except.bind] at success
       | ok cv =>
         cases ha : next.collection c a with
-        | error err => rw [hcnd, ha] at success; contradiction
+        | error err => simp [hcnd, ha, bind, Except.bind] at success
         | ok av =>
           cases hd : next.collection c d with
-          | error err => rw [hcnd, ha, hd] at success; contradiction
+          | error err => simp [hcnd, ha, hd, bind, Except.bind] at success
           | ok dv =>
-            rw [hcnd, ha, hd] at success
-            have eq : Value.conditional cv av dv = result := Except.ok.inj success
+            have eq : Value.conditional cv av dv = result := by
+              simpa [hcnd, ha, hd, bind, Except.bind, pure, Except.pure] using success
             subst result
             exact CollectionObservation.conditional
               (ih.formula hc cond cv condBound (vars.step fun _ _ h => by

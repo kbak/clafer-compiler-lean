@@ -2,6 +2,7 @@ module
 
 public import ClaferCompiler.IR.Behavioral.Expression
 public import ClaferCompiler.SemanticsBridge.Behavioral.Grouped
+public import Clafer.Behavioral.FilteredAggregate
 
 @[expose] public noncomputable section
 namespace ClaferCompiler.SemanticsBridge.Behavioral.Expression
@@ -87,6 +88,10 @@ def collection (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
     (fun {_} op _ _ ds body ρ t => (ds ρ t).bind (fun sets =>
       (BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => body (ρ.push {ix.2}) t)))
+    (fun {_} op _ _ _ d f b ρ t => (d ρ t).bind (fun S =>
+      (BehavioralArithmetic.fold op).evalFiltered S
+        (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation f ρ t)
+        (fun x => b (ρ.push {x}) t)))
     (fun {_} _ _ _ c a b => choose τ c a b)
     (fun {_} _ _ => some [])
     (fun {_} _ _ a rest ρ t => Clafer.Constraints.lift₂ List.cons (a ρ t) (rest ρ t))
@@ -154,6 +159,10 @@ def integer (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
     (fun {_} op _ _ ds body ρ t => (ds ρ t).bind (fun sets =>
       (BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => body (ρ.push {ix.2}) t)))
+    (fun {_} op _ _ _ d f b ρ t => (d ρ t).bind (fun S =>
+      (BehavioralArithmetic.fold op).evalFiltered S
+        (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation f ρ t)
+        (fun x => b (ρ.push {x}) t)))
     (fun {_} _ _ _ c a b => choose τ c a b)
     (fun {_} _ _ => some [])
     (fun {_} _ _ a rest ρ t => Clafer.Constraints.lift₂ List.cons (a ρ t) (rest ρ t))
@@ -221,6 +230,10 @@ def collections (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
     (fun {_} op _ _ ds body ρ t => (ds ρ t).bind (fun sets =>
       (BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => body (ρ.push {ix.2}) t)))
+    (fun {_} op _ _ _ d f b ρ t => (d ρ t).bind (fun S =>
+      (BehavioralArithmetic.fold op).evalFiltered S
+        (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation f ρ t)
+        (fun x => b (ρ.push {x}) t)))
     (fun {_} _ _ _ c a b => choose τ c a b)
     (fun {_} _ _ => some [])
     (fun {_} _ _ a rest ρ t => Clafer.Constraints.lift₂ List.cons (a ρ t) (rest ρ t))
@@ -288,6 +301,10 @@ def predicate (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
     (fun {_} op _ _ ds body ρ t => (ds ρ t).bind (fun sets =>
       (BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => body (ρ.push {ix.2}) t)))
+    (fun {_} op _ _ _ d f b ρ t => (d ρ t).bind (fun S =>
+      (BehavioralArithmetic.fold op).evalFiltered S
+        (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation f ρ t)
+        (fun x => b (ρ.push {x}) t)))
     (fun {_} _ _ _ c a b => choose τ c a b)
     (fun {_} _ _ => some [])
     (fun {_} _ _ a rest ρ t => Clafer.Constraints.lift₂ List.cons (a ρ t) (rest ρ t))
@@ -355,6 +372,10 @@ def atom (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
     (fun {_} op _ _ ds body ρ t => (ds ρ t).bind (fun sets =>
       (BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => body (ρ.push {ix.2}) t)))
+    (fun {_} op _ _ _ d f b ρ t => (d ρ t).bind (fun S =>
+      (BehavioralArithmetic.fold op).evalFiltered S
+        (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation f ρ t)
+        (fun x => b (ρ.push {x}) t)))
     (fun {_} _ _ _ c a b => choose τ c a b)
     (fun {_} _ _ => some [])
     (fun {_} _ _ a rest ρ t => Clafer.Constraints.lift₂ List.cons (a ρ t) (rest ρ t))
@@ -422,6 +443,10 @@ def formula (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
     (fun {_} op _ _ ds body ρ t => (ds ρ t).bind (fun sets =>
       (BehavioralArithmetic.fold op).eval (Clafer.Behavioral.PrimitiveExpression.occurrences sets)
         (fun ix => body (ρ.push {ix.2}) t)))
+    (fun {_} op _ _ _ d f b ρ t => (d ρ t).bind (fun S =>
+      (BehavioralArithmetic.fold op).evalFiltered S
+        (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation f ρ t)
+        (fun x => b (ρ.push {x}) t)))
     (fun {_} _ _ _ c a b => choose τ c a b)
     (fun {_} _ _ => some [])
     (fun {_} _ _ a rest ρ t => Clafer.Constraints.lift₂ List.cons (a ρ t) (rest ρ t))
@@ -481,6 +506,34 @@ theorem integer_ite (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U
     (a b : Expression.Integer k n) (ρ : Environment U n) (t : Nat) :
     integer m τ R (.ite c a b) ρ t = IR.BehavioralArithmetic.conditional
       (condition τ (formula m τ R c) ρ t) (integer m τ R a ρ t) (integer m τ R b ρ t) := rfl
+
+-- [proof->req~compiler-behavioral-elaboration~1]
+theorem integer_filteredFold (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
+    (R : Clafer.Constraints.IntegerRealization U) (op : IR.BehavioralArithmetic.Fold)
+    (d : Expression.Collection k n) (f : Expression.Formula k (n + 1))
+    (b : Expression.Integer k (n + 1)) (ρ : Environment U n) (t : Nat) :
+    integer m τ R (.filteredFold op d f b) ρ t =
+      (collection m τ R d ρ t).bind (fun S =>
+        (BehavioralArithmetic.fold op).evalFiltered S
+          (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation (formula m τ R f) ρ t)
+          (fun x => integer m τ R b (ρ.push {x}) t)) := rfl
+
+-- [proof->req~compiler-behavioral-elaboration~1]
+theorem integer_filteredFold_eq_guarded (m : Clafer.Semantics.EffectiveCore k) (τ : Trace (Fin k) U)
+    (R : Clafer.Constraints.IntegerRealization U) (op : IR.BehavioralArithmetic.Fold)
+    (d : Expression.Collection k n) (f : Expression.Formula k (n + 1))
+    (b : Expression.Integer k (n + 1)) (ρ : Environment U n) (t : Nat) :
+    integer m τ R (.filteredFold op d f b) ρ t =
+      (collection m τ R d ρ t).bind (fun S =>
+        (BehavioralArithmetic.fold op).eval S (fun x =>
+          Clafer.Behavioral.FilteredAggregate.guardedTerm (BehavioralArithmetic.fold op)
+            (Clafer.Behavioral.FilteredAggregate.formulaObservation τ observation (formula m τ R f) ρ t x)
+            (integer m τ R b (ρ.push {x}) t))) := by
+  rw [integer_filteredFold]
+  cases collection m τ R d ρ t with
+  | none => rfl
+  | some S =>
+    exact Clafer.Behavioral.FilteredAggregate.foldFiltered_eq_guarded_sum _ S _ _
 
 /-- Both branches must have values; subsequent operations see only the selected
 value. This is a definedness guarantee, independent of constraint truth. -/

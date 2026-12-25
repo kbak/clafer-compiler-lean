@@ -132,12 +132,14 @@ theorem compiled_sound (r : Request k) (b : Bounds) (fuel : Nat) (c : Compiled)
     compiled_observations r b fuel c success p primitive target sat
   have states := out.states target sat
   have constraintCommand := compiled_constraints_command r b fuel c success p primitive target sat decoded.2.2 rep valid
-  have shape := (validateBounds_properties _ _ out.bounds).1
+  obtain ⟨shape, positive, small⟩ := validateBounds_properties _ _ out.bounds
   have generated := sat
   rw [out.module_eq] at generated
-  have modifiers := rep.compiled_modifiers_sound b fuel p primitive capacity shape model states valid
-    r.model.modifiers (fun x => (rep.ordinary_concrete b.bitwidth (out.identity target sat) x).2)
-    (out.declarations target sat) (out.livenessFacts target sat)
+  have modifiers := rep.compiled_modifiers_sound b fuel p primitive positive small capacity shape model states valid
+    r.model.modifiers (scopeCaps r.model.structural b)
+    (fun x => (rep.ordinary_concrete b.bitwidth (out.identity target sat) x).2)
+    (out.declarations target sat) (out.livenessFacts target sat) (out.intRefFacts target sat)
+    (fun t => rep.values_fit b.bitwidth t (out.fields target sat t))
     out.primitive_modifiers out.modifiers out.modifiers_lowered
     (fun f member => (generated.2.2.2.2.1 f (by
       simp only [generatedModule, List.mem_append]; exact Or.inr member)).2)
@@ -163,13 +165,15 @@ theorem compiled_complete_of_defined (r : Request k) (b : Bounds) (fuel : Nat) (
   obtain ⟨rep, model⟩ := encoded_modelRows r.model.structural b p primitive shape source fit valid
   obtain ⟨_, _, _, states, _⟩ := encode_structural_complete r.model.structural p primitive shape source
     b.bitwidth b.objects fit.structural valid
+  let caps := scopeCaps r.model.structural b
+  have hscope := sourceBoundsFits_withinScope r.model.structural p primitive source b fit.scopes
   have modifiers := rep.compiled_modifiers_complete b fuel p primitive fit.structural.capacity shape model states valid
-    r.model.modifiers out.primitive_modifiers out.modifiers out.modifiers_lowered sourceModifiers
+    r.model.modifiers caps out.primitive_modifiers out.modifiers out.modifiers_lowered sourceModifiers
   obtain ⟨constraints, command⟩ := encoded_constraints_command r b fuel c out p primitive source fit satisfies
   obtain ⟨declarations, scopes, fields, structuralFacts⟩ := encode_full_structure r.model.structural p primitive
     shape source b fit.structural fit.scopes valid
-  have staticDecls := encode_declarations_schemaFor r.model.structural r.model.modifiers p source
-    declarations fit.structural.ordinary valid sourceModifiers
+  have staticDecls := encode_declarations_schemaFor r.model.structural r.model.modifiers caps p source
+    declarations fit.structural.ordinary valid sourceModifiers hscope
   unfold Lasso.Satisfies
   rw [out.module_eq]
   refine ⟨encode_fits fit out.kind out.body, ?_⟩
@@ -177,14 +181,20 @@ theorem compiled_complete_of_defined (r : Request k) (b : Bounds) (fuel : Nat) (
   · rw [← out.module_eq]; exact c.module.typed
   · rw [← out.module_eq]; exact c.module.bounded
   · intro f member
-    change f ∈ (((_ ++ staticLivenessFacts r.model.structural r.model.modifiers) ++ out.constraints) ++ out.modifiers) at member
+    change f ∈ ((((_ ++ staticLivenessFacts r.model.structural r.model.modifiers caps) ++
+      staticIntRefFacts r.model.structural r.model.modifiers caps) ++ out.constraints) ++ out.modifiers) at member
     rcases List.mem_append.mp member with member | member
     · rcases List.mem_append.mp member with member | member
       · rcases List.mem_append.mp member with member | member
-        · have holds := structuralFacts f member
-          exact ⟨structuralFacts_defined_of_holds r.model.structural b f member holds, holds⟩
-        · exact ⟨staticLivenessFacts_defined r.model.structural r.model.modifiers _ _ _ _ _ f member,
-            rep.staticLivenessFacts_complete r.model.modifiers p b.bitwidth valid sourceModifiers f member⟩
+        · rcases List.mem_append.mp member with member | member
+          · have holds := structuralFacts f member
+            exact ⟨structuralFacts_defined_of_holds r.model.structural b f member holds, holds⟩
+          · exact ⟨staticLivenessFacts_defined r.model.structural r.model.modifiers caps _ _ _ _ _ f member,
+              rep.staticLivenessFacts_complete r.model.modifiers caps p b.bitwidth valid sourceModifiers hscope f member⟩
+        · exact ⟨staticIntRefFacts_defined r.model.structural r.model.modifiers caps _ _ _ _ _ f member,
+            rep.staticIntRefFacts_complete r.model.modifiers caps p primitive b.bitwidth
+              fit.structural.widthPositive fit.structural.widthSmall fit.structural.scalars
+              valid sourceModifiers hscope f member⟩
       · exact ⟨defined f (List.mem_append_left _ member), constraints f member⟩
     · exact ⟨defined f (List.mem_append_right _ member), modifiers f member⟩
 
@@ -220,5 +230,186 @@ theorem compiled_complete_observed {U : Type}
     (satisfies : SourceResult r R τ) :
     Lasso.Satisfies c.module.raw (encode source) :=
   compiled_complete r b fuel c success p primitive source fit (observed.sourceResult r satisfies)
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Soundness specialized to batch assertion checking: any satisfying target of
+`checkAll indices` decodes to a concrete counterexample for at least one
+selected assertion `i ∈ indices` (including strict-definedness failures). -/
+theorem compiled_checkAll_sound (m : Model k) (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (c : Compiled)
+    (success : compile ⟨m, .checkAll indices⟩ b fuel = .ok c)
+    (p : Fin k) (primitive : (m.structural.core.structural.get p).origin = .integer)
+    (target : Lasso) (sat : Satisfies c.module.raw target.unfold) :
+    ∃ decoded : Σ o steps, ObservedLasso k o steps,
+      decode m.structural target = .ok decoded ∧
+      ∃ i ∈ indices, (sourceModel m completeIntegers).Counterexample
+        (sourceConstraint m.structural m.assertions[i])
+        (completeTrace m.structural p decoded.2.2) :=
+  compiled_sound ⟨m, .checkAll indices⟩ b fuel c success p primitive target sat
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Completeness specialized to batch assertion checking: any fitting
+counterexample to any assertion `i ∈ indices` yields a satisfying target for
+`checkAll indices` at the same bounds. -/
+theorem compiled_checkAll_complete (m : Model k) (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (c : Compiled)
+    (success : compile ⟨m, .checkAll indices⟩ b fuel = .ok c)
+    (p : Fin k) (primitive : (m.structural.core.structural.get p).origin = .integer)
+    (source : ObservedLasso k o steps) (fit : Fits m.structural p source b)
+    (i : Fin m.assertions.length) (member : i ∈ indices)
+    (counterexample : (sourceModel m completeIntegers).Counterexample
+      (sourceConstraint m.structural m.assertions[i])
+      (completeTrace m.structural p source)) :
+    Lasso.Satisfies c.module.raw (encode source) :=
+  compiled_complete ⟨m, .checkAll indices⟩ b fuel c success p primitive source fit
+    ⟨i, member, counterexample⟩
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Observed-carrier completeness for batch assertion checking: any source
+counterexample to any assertion `i ∈ indices` that fits the bounds via
+`ObservesCompletion` yields a satisfying target for `checkAll indices`. -/
+theorem compiled_checkAll_complete_observed {U : Type}
+    (m : Model k) (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (c : Compiled)
+    (success : compile ⟨m, .checkAll indices⟩ b fuel = .ok c)
+    (p : Fin k) (primitive : (m.structural.core.structural.get p).origin = .integer)
+    (source : ObservedLasso k o steps) (fit : Fits m.structural p source b)
+    (τ : Clafer.Behavioral.Trace (Fin k) U) (R : Clafer.Constraints.IntegerRealization U)
+    (objects : Fin o ↪ U)
+    (observed : ObservesCompletion m.structural p source τ R objects)
+    (i : Fin m.assertions.length) (member : i ∈ indices)
+    (counterexample : (sourceModel m R).Counterexample
+      (sourceConstraint m.structural m.assertions[i]) τ) :
+    Lasso.Satisfies c.module.raw (encode source) :=
+  compiled_complete_observed ⟨m, .checkAll indices⟩ b fuel c success p primitive source fit
+    τ R objects observed ⟨i, member, counterexample⟩
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Batch UNSAT over fitting traces implies every assertion `i ∈ indices` has no
+fitting counterexample at the same bounds. -/
+theorem compiled_checkAll_unsat_implies_each (m : Model k)
+    (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (c : Compiled)
+    (success : compile ⟨m, .checkAll indices⟩ b fuel = .ok c)
+    (p : Fin k) (primitive : (m.structural.core.structural.get p).origin = .integer)
+    (unsat : ∀ target : Lasso, ¬ Lasso.Satisfies c.module.raw target) :
+    ∀ i ∈ indices, ∀ (o steps : Nat) (source : ObservedLasso k o steps),
+      Fits m.structural p source b →
+      ¬ (sourceModel m completeIntegers).Counterexample
+        (sourceConstraint m.structural m.assertions[i])
+        (completeTrace m.structural p source) :=
+  fun i member _ _ source fit counterexample =>
+    unsat (encode source)
+      (compiled_checkAll_complete m indices b fuel c success p primitive source fit i member counterexample)
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Observed-carrier batch UNSAT implies every assertion `i ∈ indices` has no
+fitting source counterexample on any carrier `U` with any integer realization `R`
+at the same bounds. -/
+theorem compiled_checkAll_unsat_implies_each_observed (m : Model k)
+    (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (c : Compiled)
+    (success : compile ⟨m, .checkAll indices⟩ b fuel = .ok c)
+    (p : Fin k) (primitive : (m.structural.core.structural.get p).origin = .integer)
+    (unsat : ∀ target : Lasso, ¬ Lasso.Satisfies c.module.raw target) :
+    ∀ i ∈ indices, ∀ (U : Type) (o steps : Nat) (source : ObservedLasso k o steps)
+      (τ : Clafer.Behavioral.Trace (Fin k) U) (R : Clafer.Constraints.IntegerRealization U)
+      (objects : Fin o ↪ U),
+      Fits m.structural p source b →
+      ObservesCompletion m.structural p source τ R objects →
+      ¬ (sourceModel m R).Counterexample
+        (sourceConstraint m.structural m.assertions[i]) τ :=
+  fun i member _ _ _ source τ R objects fit observed counterexample =>
+    unsat (encode source)
+      (compiled_checkAll_complete_observed m indices b fuel c success p primitive source fit
+        τ R objects observed i member counterexample)
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Any satisfying target lasso for an individual assertion check `check i`
+directly satisfies the compiled batch check `checkAll indices` when `i ∈ indices`
+at the same bounds and fuel. -/
+theorem compiled_checkAll_of_single (m : Model k) (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (cBatch cSingle : Compiled)
+    (batchOk : compile ⟨m, .checkAll indices⟩ b fuel = .ok cBatch)
+    (i : Fin m.assertions.length) (member : i ∈ indices)
+    (singleOk : compile ⟨m, .check i⟩ b fuel = .ok cSingle)
+    (target : Lasso) (sat : Lasso.Satisfies cSingle.module.raw target) :
+    Lasso.Satisfies cBatch.module.raw target := by
+  obtain ⟨outB⟩ := compile_output ⟨m, .checkAll indices⟩ b fuel cBatch batchOk
+  obtain ⟨outS⟩ := compile_output ⟨m, .check i⟩ b fuel cSingle singleOk
+  have hConstraints : outB.constraints = outS.constraints :=
+    Except.ok.inj (outB.constraints_lowered.symm.trans outS.constraints_lowered)
+  have hModifiers : outB.modifiers = outS.modifiers :=
+    Except.ok.inj (outB.modifiers_lowered.symm.trans outS.modifiers_lowered)
+  have hSingleCmd := outS.command_lowered
+  cases hSingleBody : constraint m.structural b fuel m.assertions[i] with
+  | error err => simp only [commandResult, hSingleBody, bind, Except.bind] at hSingleCmd; contradiction
+  | ok singleBody =>
+    have hSinglePair : (Backend.Alloy.CommandKind.check, singleBody) = (outS.kind, outS.body) := by
+      simpa only [commandResult, hSingleBody, bind, Except.bind, pure, Except.pure, Except.ok.injEq] using hSingleCmd
+    rcases Prod.mk.inj hSinglePair with ⟨hSingleKind, hSingleBodyEq⟩
+    have hBatchCmd := outB.command_lowered
+    cases hBatchList : (indices.map (m.assertions[·])).mapM (constraint m.structural b fuel) with
+    | error err => simp only [commandResult, hBatchList, bind, Except.bind] at hBatchCmd; contradiction
+    | ok formulas =>
+      have hBatchPair : (Backend.Alloy.CommandKind.check,
+          Backend.Alloy.Behavioral.Full.Expressions.all formulas) = (outB.kind, outB.body) := by
+        simpa only [commandResult, hBatchList, bind, Except.bind, pure, Except.pure, Except.ok.injEq] using hBatchCmd
+      rcases Prod.mk.inj hBatchPair with ⟨hBatchKind, hBatchBodyEq⟩
+      have paired := Expressions.mapM_ok _ _ _ hBatchList
+      have built : ∀ f ∈ formulas, f.Built :=
+        (paired_forall (P := fun _ => True) (Q := Formula.Built) paired
+          (fun a f run => iff_true_intro (constraint_built _ b fuel a f run))).mpr
+          (fun _ _ => True.intro)
+      have hMemSingle : singleBody ∈ formulas := by
+        have hMemA : m.assertions[i] ∈ indices.map (m.assertions[·]) :=
+          List.mem_map.mpr ⟨i, member, rfl⟩
+        generalize hAs : indices.map (m.assertions[·]) = as at paired hMemA
+        clear hAs hBatchList hBatchCmd hBatchPair hBatchKind hBatchBodyEq built
+        induction paired with
+        | nil => cases hMemA
+        | cons hRel _ ih =>
+          rcases List.mem_cons.mp hMemA with rfl | hTail
+          · exact List.mem_cons.mpr (Or.inl (Except.ok.inj (hSingleBody.symm.trans hRel)))
+          · exact List.mem_cons.mpr (Or.inr (ih hTail))
+      unfold Lasso.Satisfies at sat ⊢
+      rcases sat with ⟨hFits, hSat⟩
+      rw [outS.module_eq] at hFits hSat
+      rw [outB.module_eq]
+      refine ⟨hFits, ?_⟩
+      refine ⟨?_, ?_, hSat.2.2.1, hSat.2.2.2.1, ?_, ?_, ?_, hSat.2.2.2.2.2.2.2⟩
+      · rw [← outB.module_eq]; exact cBatch.module.typed
+      · rw [← outB.module_eq]; exact cBatch.module.bounded
+      · simpa only [generatedModule, hConstraints, hModifiers] using hSat.2.2.2.2.1
+      · exact outB.command_defined target.unfold [] 0
+      · have hNotSingle : ¬ singleBody.Holds (schemaFor m.structural m.modifiers (scopeCaps m.structural b)) b.bitwidth target.unfold [] 0 := by
+          simpa only [generatedModule, ← hSingleKind, ← hSingleBodyEq] using hSat.2.2.2.2.2.2.1
+        change (match outB.kind with
+          | .run => outB.body.Holds (schemaFor m.structural m.modifiers (scopeCaps m.structural b)) b.bitwidth target.unfold [] 0
+          | .check => ¬ outB.body.Holds (schemaFor m.structural m.modifiers (scopeCaps m.structural b)) b.bitwidth target.unfold [] 0)
+        rw [← hBatchKind, ← hBatchBodyEq]
+        intro hAll
+        exact hNotSingle ((all_list_holds formulas built).mp hAll singleBody hMemSingle)
+
+-- [proof->req~compiler-full-behavioral-correctness~1]
+-- [proof->req~compiler-behavioral-property-commands~1]
+/-- Target-level batch UNSAT directly implies individual assertion UNSAT for
+every `i ∈ indices` at the same bounds and fuel. -/
+theorem compiled_checkAll_unsat_implies_single_unsat (m : Model k)
+    (indices : List (Fin m.assertions.length))
+    (b : Bounds) (fuel : Nat) (cBatch cSingle : Compiled)
+    (batchOk : compile ⟨m, .checkAll indices⟩ b fuel = .ok cBatch)
+    (i : Fin m.assertions.length) (member : i ∈ indices)
+    (singleOk : compile ⟨m, .check i⟩ b fuel = .ok cSingle)
+    (unsat : ∀ target : Lasso, ¬ Lasso.Satisfies cBatch.module.raw target) :
+    ∀ target : Lasso, ¬ Lasso.Satisfies cSingle.module.raw target :=
+  fun target sat =>
+    unsat target (compiled_checkAll_of_single m indices b fuel cBatch cSingle batchOk i member singleOk target sat)
 
 end ClaferCompiler.Correctness.Behavioral.Full

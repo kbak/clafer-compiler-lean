@@ -112,6 +112,13 @@ def step (m : IR.Structural.Core k) (fuel : Nat) (next : Pass k) : Pass k where
       let a2 ← next.collections (← arg n 2)
       let a3 ← next.integer (n := depth + 1) (← arg n 3)
       return .fold a1 a2 a3
+    | "filteredFold" =>
+      arity n 5
+      let a1 ← choose (← arg n 1) [("sum", .sum), ("product", .product)]
+      let a2 ← next.collection (← arg n 2)
+      let a3 ← next.formula (n := depth + 1) (← arg n 3)
+      let a4 ← next.integer (n := depth + 1) (← arg n 4)
+      return .filteredFold a1 a2 a3 a4
     | "ite" =>
       arity n 4
       let a1 ← next.formula (← arg n 1)

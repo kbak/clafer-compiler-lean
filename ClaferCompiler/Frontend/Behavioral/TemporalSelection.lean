@@ -15,6 +15,7 @@ def temporalExpression : Nat → Expr → Bool :=
         ["X", "next", "F", "eventually", "G", "globally", "previous", "once", "historically", "initially", "finally"].contains op.text || next a
     | .binary op a b _ => ["U", "until", "W", "weakuntil", "since", "triggered"].contains op.text || next a || next b
     | .quantified _ _ _ a b _ => next a || next b
+    | .filteredAggregate _ _ d f b _ => next d || next f || next b
     | .letSet _ _ value body _ => next value || next body
     | .parens a _ => next a
     | .conditional _ c a b _ => next c || next a || next b

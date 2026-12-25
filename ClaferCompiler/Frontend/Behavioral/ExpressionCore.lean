@@ -91,7 +91,7 @@ def namePathAt : Nat → (e : Expr) → Option (Decidable (NamePath e)) :=
             | .isFalse h => return .isFalse (by intro p; cases p; contradiction)
             | .isTrue right => return .isTrue (.dot h left right)
         else some (.isFalse (by intro p; cases p; contradiction))
-    | .integer .. | .unary .. | .quantified .. | .letSet .. | .conditional .. | .transition .. | .pattern .. =>
+    | .integer .. | .unary .. | .quantified .. | .filteredAggregate .. | .letSet .. | .conditional .. | .transition .. | .pattern .. =>
         some (.isFalse (by intro p; cases p)))
 
 def emptyPathAt : Nat → (e : Expr) → Option (Decidable (EmptyPath e)) :=
@@ -111,7 +111,7 @@ def emptyPathAt : Nat → (e : Expr) → Option (Decidable (EmptyPath e)) :=
             | .isFalse h => return .isFalse (by intro p; cases p; contradiction)
             | .isTrue right => return .isTrue (.dot h left right)
         else some (.isFalse (by intro p; cases p; contradiction))
-    | .integer .. | .unary .. | .quantified .. | .letSet .. | .conditional .. | .transition .. | .pattern .. =>
+    | .integer .. | .unary .. | .quantified .. | .filteredAggregate .. | .letSet .. | .conditional .. | .transition .. | .pattern .. =>
         some (.isFalse (by intro p; cases p)))
 
 def emptyNavigationAt (fuel : Nat) : (e : Expr) → Option (Decidable (EmptyNavigation e))
@@ -124,7 +124,7 @@ def emptyNavigationAt (fuel : Nat) : (e : Expr) → Option (Decidable (EmptyNavi
           | .isFalse h => return .isFalse (by intro p; cases p; contradiction)
           | .isTrue right => return .isTrue (.dot h left right)
       else some (.isFalse (by intro p; cases p; contradiction))
-  | .name .. | .integer .. | .parens .. | .unary .. | .quantified .. | .letSet .. |
+  | .name .. | .integer .. | .parens .. | .unary .. | .quantified .. | .filteredAggregate .. | .letSet .. |
       .conditional .. | .transition .. | .pattern .. => some (.isFalse (by intro p; cases p))
 
 end ClaferCompiler.Frontend.Behavioral.Expressions

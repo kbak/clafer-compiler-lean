@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SEMANTICS = "cbed31595d4ae741a5f1ba57172ec4a1c2d7fe6e"
+SEMANTICS = "486db69a533f4ec66fd763cc1bac47e402dc8e76"
 UPSTREAM = ROOT / ".lake/packages/clafer"
 PROFILE = ROOT / "scripts/oracles/profile.json"
 CORPUS = ROOT / "tests/fixtures/oracles/inventory.json"

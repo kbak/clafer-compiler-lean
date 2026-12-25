@@ -39,6 +39,8 @@ def shapeAt : Nat → Expr → Option (List String) :=
     | .quantified op disjoint names a b _ => do
       return ["quantified", op.text] ++ optionalToken disjoint ++ [toString names.length] ++
         names.map (·.text) ++ (← next a) ++ (← next b)
+    | .filteredAggregate op binder d f b _ => do
+      return ["filteredAggregate", op.text, binder.text] ++ (← next d) ++ (← next f) ++ (← next b)
     | .letSet op binder value body _ => do return ["let", op.text, binder.text] ++ (← next value) ++ (← next body)
     | .conditional op a b c _ => do return ["conditional", op.text] ++ (← next a) ++ (← next b) ++ (← next c)
     | .transition op a b c _ => do return ["transition", op.text] ++ (← next a) ++ (← optional b) ++ (← next c)
@@ -87,6 +89,7 @@ def expressionAt (doc : Document) : Nat → Expr → List Warning :=
               "Both operands are the same expression; ordinary typing and definedness still apply."] else []
           own ++ next a ++ next b
       | .quantified _ _ _ a b _ => next a ++ next b
+      | .filteredAggregate _ _ d f b _ => next d ++ next f ++ next b
       | .conditional _ a b c _ => next a ++ next b ++ next c
       | .transition _ a b c _ => next a ++ b.toList.flatMap next ++ next c
       | .pattern _ a b _ c d _ => next a ++ (b.toList ++ c.toList ++ d.toList).flatMap next)

@@ -22,6 +22,16 @@ def integerExtract (r : IR.Expr.Interval) (a : Value Temporal.Rel) : Value Tempo
     ⟨[(.binary .conj (.mult .one value) (.subset value .ints),
       .scalar r.lower r.upper value)]⟩
 
+-- [impl->req~compiler-behavioral-partial-lowering~1]
+/-- Single-element integer coercion: empty observation evaluates to `0`, a
+singleton integer extracts its scalar value, and a non-integer singleton is
+undefined. Avoids subset enumeration whenever the proved budget is at most 1. -/
+def integerCoerceSingleton (r : IR.Expr.Interval) (a : Value Temporal.Rel) : Value Temporal.Integer :=
+  a.bind fun value =>
+    ⟨[(.unary .neg (.mult .some value), .literal 0),
+      (.binary .conj (.mult .one value) (.subset value .ints),
+        .scalar r.lower r.upper value)]⟩
+
 /-- Integer values become integer atoms, never ordinary identity aliases.
 Only the admitted interval is enumerated; arithmetic stays in target terms. -/
 def integerCollection (r : IR.Expr.Interval) (a : Value Temporal.Integer) : Value Temporal.Rel :=
@@ -45,5 +55,18 @@ def integerFold (op : IR.BehavioralArithmetic.Fold)
   let initial := Value.pure (Temporal.Integer.literal (if op == .sum then 0 else 1))
   values.foldl (fun result value => integerBinary
     (if op == .sum then .add else .multiply) result value) initial
+
+-- [impl->req~compiler-behavioral-partial-lowering~1]
+/-- Non-strict guarded term for filtered comprehension aggregates:
+requires `cond.defined` unconditionally; evaluates `body` only when
+`cond.truth.raw` holds; emits neutral `0` (`sum`) or `1` (`product`)
+without imposing `body`'s domain when `¬ cond.truth.raw`. -/
+def integerGuarded (op : IR.BehavioralArithmetic.Fold)
+    (cond : Partial.Translation) (body : Value Temporal.Integer) : Value Temporal.Integer :=
+  let idVal : Temporal.Integer := .literal (if op == .sum then 0 else 1)
+  let selected := Value.guard (.binary .conj cond.defined cond.truth.raw) body
+  let skipped : Temporal.Formula × Temporal.Integer :=
+    (.binary .conj cond.defined (.unary .neg cond.truth.raw), idVal)
+  ⟨skipped :: selected.cases⟩
 
 end ClaferCompiler.Backend.Alloy.Behavioral.Full

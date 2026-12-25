@@ -152,6 +152,44 @@ class BehavioralParserTests(unittest.TestCase):
         for out in self.parse_many(['x : A.\n','x : A..B\n','x : A.\nB\n']):
             self.assertTrue(out.startswith('malformed|'),out)
 
+    # [utest->req~compiler-behavioral-frontend~1]
+    def test_filtered_aggregates(self):
+        cases = {
+            'sum v : VM where v.host = this | v.ram <= ram':
+                '(<= (sum v VM where (= (. v host) this) | (. v ram)) ram)',
+            'product v : VM where v.host = this | v.ram >= 1':
+                '(>= (product v VM where (= (. v host) this) | (. v ram)) 1)',
+            'sum v : VM where v.host = this | v.ram + 1 <= ram':
+                '(<= (sum v VM where (= (. v host) this) | (+ (. v ram) 1)) ram)',
+            'ram >= sum v : VM where v.host = this | v.ram':
+                '(>= ram (sum v VM where (= (. v host) this) | (. v ram)))',
+            'all s : Server | sum v : VM where v.host = s | v.ram <= s.ram':
+                '(all s Server (<= (sum v VM where (= (. v host) s) | (. v ram)) (. s ram)))',
+            'let total = sum v : VM where v.host = this | v.ram in total <= ram':
+                '(let total (sum v VM where (= (. v host) this) | (. v ram)) (<= total ram))',
+            'sum v : A ++ B where v in A && some v | v.x':
+                '(sum v (++ A B) where (&& (in v A) (some v)) | (. v x))',
+            '(sum v : A where some v | v.x) + 1 <= 10':
+                '(<= (+ (sum v A where (some v) | (. v x)) 1) 10)',
+            'sum v : A where some v | sum w : B where w = v | w.x = 0':
+                '(= (sum v A where (some v) | (sum w B where (= w v) | (. w x))) 0)',
+            'sum v : A where some v | (if v.x > 0 then v.x else 0) = 0':
+                '(= (sum v A where (some v) | (if (> (. v x) 0) (. v x) 0)) 0)',
+        }
+        for source, actual in zip(cases, self.parse_many([f'[{s}]' for s in cases])):
+            self.assertEqual(actual, f'ok\n[{cases[source]}]', source)
+        # Contextual keyword `where` does not break declaration names, binder names, or unary sum/product.
+        self.assertTrue(self.parse_many(['where ?\n[sum where = 0]\n'])[0].startswith('ok\n'))
+        self.assertTrue(self.parse_many(['where *\n[sum where : where where some where | 1 = 0]\n'])[0].startswith('ok\n'))
+        self.assertEqual(self.parse_many(['[sum a ++ b]'])[0], 'ok\n[(sum (++ a b))]')
+        self.assertEqual(self.parse_many(['[product a]'])[0], 'ok\n[(product a)]')
+        # Unparenthesized `if` in E16 comprehension body reports parser.precedence.
+        self.assertTrue(self.parse_many(['[sum v : A where some v | if v.x > 0 then v.x else 0]'])[0]
+                        .startswith('malformed|parser.precedence|'))
+        for bad in ['[sum v : A | v.x]', '[sum v : A where some v]',
+                    '[1 + sum v : A where some v | v.x]', '[sum all : A where some v | 1]']:
+            self.assertTrue(self.parse_many([bad])[0].startswith('malformed|'), bad)
+
     def test_live_pinned_syntax_comparison(self):
         import pr113
         tools_file = os.environ.get('CLAFER_058_TOOLS')

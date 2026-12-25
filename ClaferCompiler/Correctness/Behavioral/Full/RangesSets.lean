@@ -19,11 +19,26 @@ structure InputsBound (v : IR.BehavioralStructural.Validated k)
     CollectionBound R b.extents[d] ((σ.raw (Sets.model v) t).head d)
   steps : ∀ st, b.stepAllowed st = true → ∀ t S,
     CollectionBound R (b.steps st) ((step st).image (Sets.model v) σ t S)
+  stepFanout : ∀ st, b.stepAllowed st = true → ∀ limit, b.stepFanout st = some limit →
+    ∀ t S, S.Finite → ((step st).image (Sets.model v) σ t S).ncard ≤ S.ncard * limit
 
 structure EnvironmentBound (b : Inputs k) (Γ : Context n)
     (R : Clafer.Constraints.IntegerRealization U) (ρ : Clafer.Behavioral.Environment U n) : Prop where
   this : CollectionBound R b.context {ρ.this}
   lookup : ∀ i, CollectionBound R Γ[i] (ρ.lookup i)
+
+theorem InputsBound.step_bound (hb : InputsBound v b σ R)
+    (allowed : b.stepAllowed st = true) (t : Nat)
+    (hs : CollectionBound R r S) :
+    CollectionBound R (stepEstimate r (b.steps st) (b.stepFanout st))
+      ((step st).image (Sets.model v) σ t S) := by
+  have base := hb.steps st allowed t S
+  cases hf : b.stepFanout st with
+  | none => simpa only [stepEstimate, hf] using base
+  | some limit =>
+    refine ⟨base.finite, ?_, Nat.zero_le _, base.values⟩
+    exact le_min ((hb.stepFanout st allowed limit hf t S hs.finite).trans
+      (Nat.mul_le_mul_right limit hs.card)) base.card
 
 -- [proof->req~compiler-full-behavioral-correctness~1]
 theorem set_bound (hb : InputsBound v b σ R) (hρ : EnvironmentBound b Γ R ρ)
@@ -38,7 +53,7 @@ theorem set_bound (hb : InputsBound v b σ R) (hρ : EnvironmentBound b Γ R ρ)
   | union _ _ iha ihb => exact iha.union ihb
   | inter _ _ iha ihb => exact iha.inter ihb
   | diff _ _ iha _ => exact iha.diff
-  | step _ allowed _ _ => exact hb.steps _ allowed t _
-  | thisStep allowed _ => exact hb.steps _ allowed t _
+  | step _ allowed _ ih => exact hb.step_bound allowed t ih
+  | thisStep allowed _ => exact hb.step_bound allowed t hρ.this
 
 end ClaferCompiler.Correctness.Behavioral.Full.Ranges

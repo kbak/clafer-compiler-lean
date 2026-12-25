@@ -34,6 +34,7 @@ def spelling : Expr → List String
   | .binary op .. => ["binary", op.text]
   | .quantified q disjoint names .. => ["quantified", q.text,
       if disjoint.isSome then "disjoint" else "shared"] ++ names.map (·.text)
+  | .filteredAggregate op binder .. => ["filteredAggregate", op.text, binder.text]
   | .letSet _ name .. => ["let", name.text]
   | .conditional .. => ["conditional"] | .transition arrow .. => ["transition", arrow.text]
   | .pattern kind _ _ scope _ _ _ => ["pattern", kind.text, (scope.map (·.text)).getD "suffix"]
@@ -72,6 +73,11 @@ def expression (doc : Document) (v : IR.BehavioralStructural.Validated k) (owner
           let heads ← Values.heads domainValue |>.mapError error
           let plan ← Binders.prepare context op names heads.1 |>.mapError Diagnostic.ofSource
           pure [← next context cursor domain, ← next plan.bodyContext none body]
+        | .filteredAggregate _ binder domain filter body _ => do
+          let domainValue ← synth context cursor domain
+          let heads ← Values.heads domainValue |>.mapError error
+          let elemCtx := Expressions.push context binder heads.1
+          pure [← next context cursor domain, ← next elemCtx none filter, ← next elemCtx none body]
         | .letSet _ binder domain body _ => do
           let domainValue ← synth context cursor domain
           let heads ← Values.heads domainValue |>.mapError error
